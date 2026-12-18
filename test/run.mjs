@@ -93,6 +93,16 @@ async function download(page, selector) {
   return { name: dl.suggestedFilename(), bytes: readFileSync(await dl.path()) };
 }
 
+async function attachment(page, selector, name) {
+  // The page must preserve the original name. WebKitGTK replaces spaces in
+  // the filename it suggests to the operating system after the link is clicked.
+  assert.equal(await page.getAttribute(selector, 'download'), name);
+  const result = await download(page, selector);
+  const webkitGTK = browserName === 'webkit' && process.platform === 'linux';
+  if (!webkitGTK || result.name !== name.replaceAll(' ', '_')) assert.equal(result.name, name);
+  return result;
+}
+
 let passed = 0;
 const failed = [];
 async function check(name, fn) {
@@ -291,8 +301,7 @@ await check('a note: text forms, the picture, the files, the place and the link 
   assert.equal(got.goto, 'Packing list');
   assert.match(got.head, /^Note · in Travel \/ Alps \/ lakes · created /);
   assert.ok(got.values.some((v) => v.startsWith('PlaceOeschinensee (46.4983, 7.7264)')), got.values.join(' | '));
-  const file = await download(page, '#note a.filelink');
-  assert.equal(file.name, 'Trip plan (final).txt');
+  const file = await attachment(page, '#note a.filelink', 'Trip plan (final).txt');
   assert.equal(file.bytes.toString('utf8'), 'Day 1: train to Kandersteg.\nDay 2: the lake.\n');
   await page.click('#note .body button.linkish');
   assert.equal(await page.textContent('#note h2'), 'Packing list');
@@ -341,8 +350,7 @@ await check('a login: every field, secrets hidden until Show, custom fields, pas
   assert.equal(await reveal(page, 'First pet'), 'tulip-anchor');
   assert.equal(JSON.parse(await reveal(page, 'Passkey data')).key, 'cHJpdmF0ZS1rZXktYnl0ZXMtbm90LXJlYWw');
   assert.equal(await page.evaluate(() => document.querySelector('#note .body h3 + p strong')?.textContent), 'old');
-  const file = await download(page, '#note .body ul a.filelink');
-  assert.equal(file.name, 'recovery codes.txt');
+  const file = await attachment(page, '#note .body ul a.filelink', 'recovery codes.txt');
   assert.equal(file.bytes.toString('utf8'), 'recovery codes: 1111-2222, 3333-4444\n');
   // The stored data is filled only while open.
   assert.equal(await page.evaluate(() => document.querySelector('#note details.raw code').textContent), '');
@@ -358,6 +366,7 @@ await check('a login: every field, secrets hidden until Show, custom fields, pas
 });
 
 await check('a persona, a card, an SSH key, an identity and a Wi-Fi network show their fields', async () => {
+  await pick(page, 'Shop persona');
   let rows = await rowsOf(page);
   assert.match(await page.textContent('#note .nh p'), /PIN-protected in the app/);
   assert.equal(valueOf(rows, 'Name').value, 'Nora Vale');
