@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No network, ever: this policy blocks every request (fetch, images, fonts, scripts). Only the two scripts and the one style sheet in this file may run, each named by its SHA-256, so nothing a note contains can run as code. -->
+<meta http-equiv="Content-Security-Policy" content="%%CSP%%">
+<meta name="referrer" content="no-referrer">
+<title>PrivacyNotes backup opener</title>
+<style>%%CSS%%</style>
+</head>
+<body>
+<header>
+  <h1>PrivacyNotes backup opener</h1>
+  <span class="muted grow" id="tagline">Opens a <code>.pnbackup</code> or <code>.pnbackupz</code> file with your recovery phrase, 12 or 24 words, in this tab and with no connection. Read-only. Unofficial.</span>
+  <span id="summary" class="muted grow" hidden></span>
+  <button type="button" id="close" hidden>Close</button>
+</header>
+
+<section id="open">
+  <p>Keep this file somewhere you will still have it when the internet is not there, then open it in a browser. It works from disk. It sends nothing anywhere: the page's own security policy forbids every network request, and you can check that in the browser's network panel.</p>
+  <div class="field">
+    <label for="file">1. Your backup file</label>
+    <span class="file"><input type="file" id="file" accept=".pnbackup,.pnbackupz,application/octet-stream"> <span id="file-name" class="muted"></span></span>
+  </div>
+  <div class="field">
+    <label for="phrase">2. Your recovery phrase, 12 or 24 words</label>
+    <textarea id="phrase" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="phrase-hint" placeholder="the words in order, separated by spaces"></textarea>
+    <span id="phrase-hint" class="muted" aria-live="polite"></span>
+  </div>
+  <div><button type="button" class="primary" id="go">Open backup</button> <span class="muted">Ctrl+Enter also works.</span></div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div class="help muted">
+    <p><strong>Which phrase?</strong> The one the account had on the day the backup was made. If you later replaced your phrase in the app, for example 12 words with 24, a backup from before that day still opens with the earlier phrase, and a backup made after it opens with the new one.</p>
+    <p><strong>Which files?</strong> Both sealed backups the app makes, by hand or as an automatic backup: <code>.pnbackup</code> (notes and vault items as text) and <code>.pnbackupz</code> (the full backup, with pictures, audio and files).</p>
+  </div>
+</section>
+
+<section id="vault" hidden>
+  <aside>
+    <div class="tools">
+      <input type="search" id="q" placeholder="Search titles, text and tags" aria-label="Search titles, text and tags">
+      <div class="rowx">
+        <select id="kind" aria-label="Kind of item"></select>
+        <label><input type="checkbox" id="trash"> show trash</label>
+        <span id="count"></span>
+      </div>
+      <div id="tags"></div>
+      <div class="rowx">
+        <button type="button" class="mini" id="save-zip" hidden>Save the plain zip</button>
+        <button type="button" class="mini" id="save-json">Save decrypted JSON</button>
+        <button type="button" class="mini" id="save-md">Save as Markdown</button>
+        <button type="button" class="mini" id="save-raw" hidden>Save the decrypted file</button>
+      </div>
+    </div>
+    <div id="notice" hidden></div>
+    <div id="list"></div>
+  </aside>
+  <main id="note" tabindex="-1"></main>
+</section>
+<footer>Key: the phrase gives a BIP-39 seed, the seed gives a 32-byte key (HKDF-SHA256, info "privacynotes-encryption-v1"), and the key opens the file (XChaCha20-Poly1305, the first 24 bytes are the nonce). These are the app's own steps for a phrase of either length. Nothing is stored by this page. %%BUILD%%</footer>
+<script>%%LIB%%</script>
+<script>%%APP%%</script>
+</body>
+</html>

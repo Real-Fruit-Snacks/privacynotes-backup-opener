@@ -1,0 +1,38 @@
+{
+  "phrases": {
+    "w12": "legal winner thank year wave sausage worth useful legal winner thank yellow",
+    "w18": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will",
+    "w24": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title"
+  },
+  "noteCount": 16,
+  "titles": [
+    "Trip plan",
+    "Packing list",
+    "She said \"go\" at C:\\notes",
+    "Hostile <img src=x onerror=\"window.__pwned=1\"><script>window.__pwned=1</script>",
+    "Monday",
+    "Mail",
+    "Visa",
+    "Server key",
+    "Passport",
+    "Home Wi-Fi",
+    "Shop persona",
+    "Lake webcam",
+    "Mara Keller",
+    "Hut dinner",
+    "Old draft",
+    "Last year"
+  ],
+  "ids": {
+    "IMG_LAKE": "00000000-0000-4000-8000-000000000901",
+    "FILE_TXT": "00000000-0000-4000-8000-000000000911",
+    "FILE_WAV": "00000000-0000-4000-8000-000000000912",
+    "FILE_PIC": "00000000-0000-4000-8000-000000000913",
+    "FILE_CODES": "00000000-0000-4000-8000-000000000914",
+    "PERSONA_ID": "00000000-0000-4000-8000-000000000700"
+  },
+  "madeWith": {
+    "version": "v0.992.0",
+    "commit": "0315b06"
+  }
+}

@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.pnbackup binary
+*.pnbackupz binary
+*.zip binary
+legacy/** -text

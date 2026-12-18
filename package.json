@@ -1,0 +1,27 @@
+{
+  "name": "privacynotes-backup-opener",
+  "private": true,
+  "version": "2.0.0",
+  "description": "One HTML file that opens a PrivacyNotes backup with the recovery phrase, offline. Unofficial.",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener.git"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node test/run.mjs",
+    "fixtures": "node test/make-fixtures.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/bip39": "2.4.0",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1",
+    "playwright-core": "1.65.2"
+  }
+}

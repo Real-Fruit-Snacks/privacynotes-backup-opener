@@ -1,0 +1,735 @@
+// Opens the built page from disk in a headless browser and runs it against the
+// real backups in test/fixtures (made by the app's own export code, see
+// make-fixtures.mjs).
+//
+//   node test/run.mjs [--browser chromium|firefox|webkit] [--page <other .html>] [--shots <folder>]
+//
+// Nothing here reaches a network: the page forbids it, and the run fails on
+// any request that is not the page's own file, a blob: or a data: address.
+import { chromium, firefox, webkit } from 'playwright-core';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SLOW_LINES, futureJson, futureZip, noNotesJson, noNotesZip, unknownBytes, writeCrafted } from './crafted.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
+const browserName = arg('browser', 'chromium');
+const pagePath = path.resolve(arg('page', path.join(here, '..', 'dist', 'privacynotes-backup-opener.html')));
+const shots = arg('shots', '');
+const fx = (name) => path.join(here, 'fixtures', name);
+const facts = JSON.parse(readFileSync(fx('facts.json'), 'utf8'));
+const { w12, w18, w24 } = facts.phrases;
+const ABANDON = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+
+const browser = await { chromium, firefox, webkit }[browserName].launch({ headless: true });
+const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
+const requests = [];
+const errors = [];
+// Set while a check loads a picture address the page has already let go: the browser logs that refusal.
+let expectRevoked = false;
+
+async function fresh() {
+  const page = await context.newPage();
+  // Count the picture and file addresses the page makes and lets go, to check Close against.
+  await page.addInitScript(() => {
+    const live = new Set();
+    const make = URL.createObjectURL.bind(URL);
+    const drop = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => { const u = make(blob); live.add(u); return u; };
+    URL.revokeObjectURL = (u) => { live.delete(u); drop(u); };
+    window.__liveUrls = live;
+  });
+  page.on('request', (r) => requests.push(r.url()));
+  page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !(expectRevoked && /blob:/.test(m.text()))) errors.push(`console: ${m.text()}`); });
+  await page.goto(pathToFileURL(pagePath).href);
+  return page;
+}
+
+async function attempt(page, file, phrase) {
+  if (file) await page.setInputFiles('#file', file);
+  await page.fill('#phrase', phrase);
+  await page.waitForFunction(() => document.getElementById('file-name').textContent !== '' || !document.getElementById('file').files.length);
+  await page.click('#go');
+  await page.waitForFunction(() => {
+    const status = document.getElementById('status').textContent.trim();
+    return !document.getElementById('vault').hidden || (status !== '' && !status.startsWith('Opening') && !status.startsWith('Reading'));
+  }, null, { timeout: 30000 });
+  return { opened: await page.isVisible('#vault'), status: (await page.textContent('#status')).trim(), summary: (await page.textContent('#summary')).trim() };
+}
+
+async function pick(page, title) {
+  const ok = await page.evaluate((t) => {
+    for (const b of document.querySelectorAll('#list button.row')) {
+      if (b.querySelector('.t').textContent.replace(/^★ /, '') === t) { b.click(); return true; }
+    }
+    return false;
+  }, title);
+  assert.ok(ok, `no row titled ${title}`);
+}
+
+const rowsOf = (page) => page.evaluate(() => [...document.querySelectorAll('#note table.fields tr')].map((tr) => {
+  const shown = tr.querySelector('td .secret, td .v, td a, td button.linkish');
+  return { label: tr.querySelector('th').textContent, value: shown ? shown.textContent : '', secret: !!tr.querySelector('td .secret'), photo: !!tr.querySelector('td img.photo') };
+}));
+const valueOf = (rows, label) => { const r = rows.find((x) => x.label === label); assert.ok(r, `no row "${label}" among: ${rows.map((x) => x.label).join(', ')}`); return r; };
+
+async function reveal(page, label) {
+  return page.evaluate((l) => {
+    for (const tr of document.querySelectorAll('#note table.fields tr')) {
+      if (tr.querySelector('th').textContent !== l) continue;
+      tr.querySelector('button.reveal').click();
+      return tr.querySelector('.secret').textContent;
+    }
+    return null;
+  }, label);
+}
+
+async function download(page, selector) {
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
+  return { name: dl.suggestedFilename(), bytes: readFileSync(await dl.path()) };
+}
+
+let passed = 0;
+const failed = [];
+async function check(name, fn) {
+  try { await fn(); passed++; console.log(`  ok   ${name}`); } catch (e) { failed.push(name); console.log(`  FAIL ${name}\n       ${String(e && e.message).split('\n').join('\n       ')}`); }
+}
+
+console.log(`${browserName}: ${pagePath}`);
+
+// ---- the phrase, either length ----------------------------------------------
+
+for (const [file, phrase, words] of [['w12.pnbackup', w12, 12], ['w24.pnbackup', w24, 24], ['w18.pnbackup', w18, 18], ['w12.pnbackupz', w12, 12], ['w24.pnbackupz', w24, 24]]) {
+  await check(`a ${words}-word phrase opens ${file}`, async () => {
+    const page = await fresh();
+    const r = await attempt(page, fx(file), phrase);
+    assert.equal(r.status, '');
+    assert.ok(r.opened, 'the backup did not open');
+    assert.match(r.summary, /15 items, 1 in trash/);
+    assert.match(r.summary, file.endsWith('z') ? /full backup, 6 pictures and files/ : /notes backup/);
+    await page.close();
+  });
+}
+
+await check('the frozen golden .pnbackup still opens, and its contents are the expected ones', async () => {
+  const page = await fresh();
+  const r = await attempt(page, fx('backup-golden-v3.pnbackup'), ABANDON);
+  assert.ok(r.opened, r.status);
+  const saved = await download(page, '#save-json');
+  assert.deepEqual(JSON.parse(saved.bytes.toString('utf8')), JSON.parse(readFileSync(fx('backup-golden-v3.expected.json'), 'utf8')));
+  await page.close();
+});
+
+await check('the golden backup written by an early app version opens too', async () => {
+  const page = await fresh();
+  const r = await attempt(page, fx('backup-golden-v3-app.pnbackup'), ABANDON);
+  assert.ok(r.opened, r.status);
+  const saved = await download(page, '#save-json');
+  assert.deepEqual(JSON.parse(saved.bytes.toString('utf8')), JSON.parse(readFileSync(fx('backup-golden-v3-app.expected.json'), 'utf8')));
+  await page.close();
+});
+
+await check('a valid phrase of the other length does not open the file, and says why', async () => {
+  const page = await fresh();
+  let r = await attempt(page, fx('w24.pnbackup'), w12);
+  assert.equal(r.opened, false);
+  assert.match(r.status, /does not open this file/);
+  assert.match(r.status, /replaced your phrase/);
+  r = await attempt(page, fx('w12.pnbackupz'), w24);
+  assert.equal(r.opened, false);
+  assert.match(r.status, /does not open this file/);
+  // The right phrase straight after: the chosen file is still held.
+  r = await attempt(page, null, w12);
+  assert.ok(r.opened, r.status);
+  await page.close();
+});
+
+await check('a phrase pasted with numbers, capitals, commas and line breaks opens the file', async () => {
+  const page = await fresh();
+  const messy = w24.split(' ').map((w, i) => `${i + 1}. ${i % 2 ? w.toUpperCase() : w}${i % 3 ? ',' : ''}`).join('\n');
+  const r = await attempt(page, fx('w24.pnbackup'), `  ${messy}\n`);
+  assert.ok(r.opened, r.status);
+  await page.close();
+});
+
+await check('each phrase mistake gets its own message, before the file is tried', async () => {
+  const page = await fresh();
+  let r = await attempt(page, null, w12);
+  assert.match(r.status, /Choose your backup file first/);
+  await page.setInputFiles('#file', fx('w12.pnbackup'));
+  r = await attempt(page, null, '');
+  assert.match(r.status, /Type your recovery phrase first/);
+  r = await attempt(page, null, w12.split(' ').slice(0, 11).join(' '));
+  assert.match(r.status, /12 or 24 words\. This one has 11\./);
+  r = await attempt(page, null, w12.replace('legal', 'leagl'));
+  assert.match(r.status, /Word 1, "leagl", is not in the word list\. Did you mean "legal"\?/);
+  r = await attempt(page, null, w12.replace('yellow', 'year'));
+  assert.match(r.status, /not a valid phrase/);
+  r = await attempt(page, null, `${w12} zoo`);
+  assert.match(r.status, /This one has 13\./);
+  assert.equal(await page.isVisible('#vault'), false);
+  await page.close();
+});
+
+await check('the line under the phrase box counts words and does not alarm at word 12 of 24', async () => {
+  const page = await fresh();
+  const hint = async (text) => { await page.fill('#phrase', text); return (await page.textContent('#phrase-hint')).trim(); };
+  assert.equal(await hint(w12), '12 words. A valid phrase.');
+  assert.equal(await hint(w24), '24 words. A valid phrase.');
+  assert.equal(await hint(w24.split(' ').slice(0, 12).join(' ')), '12 words. Not a valid 12-word phrase. Keep typing if yours has 24.');
+  assert.equal(await hint('legal winner than'), '3 words.');
+  assert.equal(await hint('legal winnner thank '), '3 words. Not in the word list: word 2.');
+  await page.close();
+});
+
+await check('a file too small or damaged is refused with a plain message', async () => {
+  const page = await fresh();
+  const tmp = path.join(os.tmpdir(), `pn-opener-test-${process.pid}`);
+  mkdirSync(tmp, { recursive: true });
+  writeFileSync(path.join(tmp, 'tiny.pnbackup'), Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+  const damaged = Buffer.from(readFileSync(fx('w24.pnbackup')));
+  damaged[damaged.length - 20] ^= 0xff;
+  writeFileSync(path.join(tmp, 'damaged.pnbackup'), damaged);
+  writeFileSync(path.join(tmp, 'export.zip'), readFileSync(fx('w24.plain.zip')));
+  let r = await attempt(page, path.join(tmp, 'tiny.pnbackup'), w24);
+  assert.match(r.status, /too small to be a backup/);
+  r = await attempt(page, path.join(tmp, 'damaged.pnbackup'), w24);
+  assert.match(r.status, /does not open this file/);
+  assert.match(r.status, /the file is damaged/);
+  r = await attempt(page, path.join(tmp, 'export.zip'), w24);
+  assert.match(r.status, /is not sealed/);
+  await page.close();
+});
+
+// ---- what a full backup shows -------------------------------------------------
+
+const page = await fresh();
+await check('the 24-word full backup opens for the content checks', async () => {
+  const r = await attempt(page, fx('w24.pnbackupz'), w24);
+  assert.ok(r.opened, r.status);
+  assert.match(r.summary, /3 folders/);
+  assert.equal(await page.inputValue('#phrase'), '', 'the phrase is still in its box after the backup opened');
+});
+
+await check('the list: trash hidden until asked, archive and PIN marked, quoted and backslashed titles read back', async () => {
+  const titles = () => page.evaluate(() => [...document.querySelectorAll('#list .t')].map((e) => e.textContent.replace(/^★ /, '')));
+  let t = await titles();
+  assert.equal(t.length, 15);
+  assert.ok(!t.includes('Old draft'));
+  assert.ok(t.includes('She said "go" at C:\\notes'), t.join(' | '));
+  assert.equal(t[0], 'Trip plan', 'the starred item leads');
+  const meta = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#list button.row')].map((b) => [b.querySelector('.t').textContent.replace(/^★ /, ''), b.querySelector('.m').textContent])));
+  assert.match(meta['Trip plan'], /^Note · Travel \/ Alps \/ lakes · /);
+  assert.match(meta['She said "go" at C:\\notes'], /^Note · 2024 · /);
+  assert.match(meta['Last year'], /archived/);
+  assert.match(meta['Shop persona'], /^Persona · .* · PIN$/);
+  await page.check('#trash');
+  t = await titles();
+  assert.deepEqual(t, ['Old draft']);
+  await page.uncheck('#trash');
+});
+
+await check('search, the kind list and the tags narrow the list', async () => {
+  const count = () => page.evaluate(() => document.querySelectorAll('#list button.row').length);
+  await page.fill('#q', 'edelweiss');
+  assert.equal(await count(), 1);
+  await page.fill('#q', 'zx-9981');
+  assert.equal(await count(), 1, 'a custom field is found by search');
+  await page.fill('#q', '');
+  await page.selectOption('#kind', 'login');
+  assert.equal(await count(), 1);
+  await page.selectOption('#kind', '');
+  await page.click('#tags [data-tag="travel"]');
+  assert.equal(await count(), 2);
+  await page.click('#tags [data-tag=""]');
+  assert.equal(await count(), 15);
+});
+
+await check('a note: text forms, the picture, the files, the place and the link to another note', async () => {
+  await pick(page, 'Trip plan');
+  const got = await page.evaluate(async () => {
+    const body = document.querySelector('#note .body');
+    const imgs = [...body.querySelectorAll('img')];
+    await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+    return {
+      h1: body.querySelector('h1')?.textContent,
+      strong: body.querySelector('strong')?.textContent, em: body.querySelector('em')?.textContent, s: body.querySelector('s')?.textContent, mark: body.querySelector('mark')?.textContent,
+      code: body.querySelector('p code')?.textContent,
+      boxes: [...body.querySelectorAll('li.task input')].map((b) => b.checked),
+      u: body.querySelector('li.task u')?.textContent,
+      ordered: body.querySelectorAll('ol li').length,
+      th: [...body.querySelectorAll('table.md th')].map((c) => c.textContent),
+      cellBreak: !!body.querySelector('table.md td br'),
+      imgs: imgs.map((i) => ({ src: i.src.slice(0, 5), alt: i.alt, width: i.getAttribute('width'), natural: i.naturalWidth })),
+      audio: body.querySelector('audio')?.src.slice(0, 5),
+      files: [...body.querySelectorAll('a.filelink')].map((a) => ({ text: a.textContent, download: a.download, href: a.href.slice(0, 5) })),
+      web: [...body.querySelectorAll('a[target=_blank]')].map((a) => ({ href: a.href, rel: a.rel })),
+      quote: body.querySelector('blockquote')?.textContent.trim(),
+      pre: body.querySelector('pre code')?.textContent,
+      goto: body.querySelector('button.linkish')?.textContent,
+      head: document.querySelector('#note .nh p').textContent,
+      values: [...document.querySelectorAll('#note table.fields tr')].map((tr) => tr.textContent),
+    };
+  });
+  assert.equal(got.h1, 'Oeschinensee');
+  assert.deepEqual([got.strong, got.em, got.s, got.mark, got.code], ['bold', 'care', 'no rain', 'sun', 'pnpm test']);
+  assert.deepEqual(got.boxes, [true, false]);
+  assert.equal(got.u, 'light');
+  assert.equal(got.ordered, 2);
+  assert.deepEqual(got.th, ['Day', 'Plan']);
+  assert.ok(got.cellBreak);
+  assert.deepEqual(got.imgs, [{ src: 'blob:', alt: 'Lake', width: '50%', natural: 1 }, { src: 'blob:', alt: 'Scan', width: null, natural: 1 }]);
+  assert.equal(got.audio, 'blob:');
+  assert.deepEqual(got.files, [{ text: 'Trip plan (final).txt', download: 'Trip plan (final).txt', href: 'blob:' }, { text: 'memo.wav', download: 'memo.wav', href: 'blob:' }]);
+  assert.deepEqual(got.web, [{ href: 'https://example.com/lake', rel: 'noopener noreferrer' }]);
+  assert.equal(got.quote, 'A quote.');
+  assert.equal(got.pre, 'echo "kept as typed" <b>');
+  assert.equal(got.goto, 'Packing list');
+  assert.match(got.head, /^Note · in Travel \/ Alps \/ lakes · created /);
+  assert.ok(got.values.some((v) => v.startsWith('PlaceOeschinensee (46.4983, 7.7264)')), got.values.join(' | '));
+  const file = await download(page, '#note a.filelink');
+  assert.equal(file.name, 'Trip plan (final).txt');
+  assert.equal(file.bytes.toString('utf8'), 'Day 1: train to Kandersteg.\nDay 2: the lake.\n');
+  await page.click('#note .body button.linkish');
+  assert.equal(await page.textContent('#note h2'), 'Packing list');
+  assert.match(await page.textContent('#note .nh p'), /^Task list · in Travel · /);
+});
+
+await check('a hostile note is shown as text and runs nothing', async () => {
+  const title = facts.titles.find((t) => t.startsWith('Hostile'));
+  await pick(page, title);
+  await page.waitForTimeout(300);
+  const got = await page.evaluate(() => ({
+    pwned: window.__pwned,
+    h2: document.querySelector('#note h2').textContent,
+    scripts: document.querySelectorAll('#note script, #list script').length,
+    imgs: document.querySelectorAll('#note img, #list img').length,
+    handlers: [...document.querySelectorAll('#note *, #list *')].filter((e) => [...e.attributes].some((a) => a.name.startsWith('on'))).length,
+    links: [...document.querySelectorAll('#note a')].map((a) => a.getAttribute('href')),
+    body: document.querySelector('#note .body').textContent,
+    tables: document.querySelectorAll('#note .body table').length,
+  }));
+  assert.equal(got.pwned, undefined);
+  assert.equal(got.h2, title);
+  assert.deepEqual([got.scripts, got.imgs, got.handlers, got.tables], [0, 0, 0, 0]);
+  assert.deepEqual(got.links, []);
+  assert.match(got.body, /<img src=x onerror="window\.__pwned=1"><script>/);
+  assert.match(got.body, /click \(javascript:window\.__pwned=1\)/);
+  assert.match(got.body, /<table><tr><td>cell<\/td><\/tr><\/table>/);
+});
+
+await check('a login: every field, secrets hidden until Show, custom fields, passkey, persona link, files, notes', async () => {
+  await pick(page, 'Mail');
+  const before = await page.evaluate(() => document.getElementById('note').innerHTML);
+  for (const secret of ['Tr0ub4dor', 'JBSWY3DPEHPK3PXP', 'ZX-9981-QQ', 'tulip-anchor', 'cHJpdmF0ZS1rZXk']) assert.ok(!before.includes(secret), `${secret} is in the page before Show`);
+  const rows = await rowsOf(page);
+  assert.deepEqual(rows.map((r) => r.label), ['Username', 'Password', 'Authenticator key (2FA)', 'Website', 'Website', 'Passkey for example.com', 'Passkey data', 'Persona', 'Recovery code', 'Member since', 'First pet', 'Expires']);
+  assert.equal(valueOf(rows, 'Username').value, 'lena.berg@example.com');
+  assert.deepEqual(rows.filter((r) => r.label === 'Website').map((r) => r.value), ['https://mail.example.com/login', 'https://webmail.example.com']);
+  assert.equal(valueOf(rows, 'Passkey for example.com').value, 'lena.berg');
+  assert.equal(valueOf(rows, 'Member since').value, '2019');
+  assert.equal(valueOf(rows, 'Expires').value, '2027-03-01');
+  for (const label of ['Password', 'Authenticator key (2FA)', 'Passkey data', 'Recovery code', 'First pet']) assert.ok(valueOf(rows, label).secret, `${label} is not hidden`);
+  assert.equal(valueOf(rows, 'Password').value, '••••••••');
+  assert.equal(await reveal(page, 'Password'), 'Tr0ub4dor&3 <b>"x"');
+  assert.equal(await reveal(page, 'Password'), '••••••••', 'Hide puts the dots back');
+  assert.equal(await reveal(page, 'Recovery code'), 'ZX-9981-QQ');
+  assert.equal(await reveal(page, 'First pet'), 'tulip-anchor');
+  assert.equal(JSON.parse(await reveal(page, 'Passkey data')).key, 'cHJpdmF0ZS1rZXktYnl0ZXMtbm90LXJlYWw');
+  assert.equal(await page.evaluate(() => document.querySelector('#note .body h3 + p strong')?.textContent), 'old');
+  const file = await download(page, '#note .body ul a.filelink');
+  assert.equal(file.name, 'recovery codes.txt');
+  assert.equal(file.bytes.toString('utf8'), 'recovery codes: 1111-2222, 3333-4444\n');
+  // The stored data is filled only while open.
+  assert.equal(await page.evaluate(() => document.querySelector('#note details.raw code').textContent), '');
+  await page.click('#note details.raw summary');
+  await page.waitForFunction(() => document.querySelector('#note details.raw code').textContent !== '');
+  const raw = await page.evaluate(() => document.querySelector('#note details.raw code').textContent);
+  assert.match(raw, /"password": "Tr0ub4dor&3 <b>\\"x\\""/);
+  assert.match(raw, /"vaultExpiry": "2027-03-01"/);
+  await page.click('#note details.raw summary');
+  await page.waitForFunction(() => document.querySelector('#note details.raw code').textContent === '');
+  await page.click('#note table.fields button.linkish');
+  assert.equal(await page.textContent('#note h2'), 'Shop persona');
+});
+
+await check('a persona, a card, an SSH key, an identity and a Wi-Fi network show their fields', async () => {
+  let rows = await rowsOf(page);
+  assert.match(await page.textContent('#note .nh p'), /PIN-protected in the app/);
+  assert.equal(valueOf(rows, 'Name').value, 'Nora Vale');
+  assert.equal(valueOf(rows, 'Email').value, 'nora.vale7@alias.example');
+  assert.ok(valueOf(rows, 'PIN').secret);
+  assert.equal(await reveal(page, 'PIN'), '4821');
+  assert.equal(valueOf(rows, 'Address').value, 'Dayton, OH\nUS');
+  assert.equal(valueOf(rows, 'Picture').value, 'pixel no. 42');
+
+  await pick(page, 'Visa');
+  rows = await rowsOf(page);
+  assert.deepEqual(rows.map((r) => r.label), ['Name on card', 'Card number', 'Expires', 'Security code', 'Billing ZIP or postcode', 'Bank phone']);
+  assert.equal(await reveal(page, 'Card number'), '4111 1111 1111 1111');
+  assert.equal(valueOf(rows, 'Expires').value, '08/2029');
+  assert.equal(await reveal(page, 'Security code'), '123');
+  assert.equal(valueOf(rows, 'Bank phone').value, '+41 31 555 00 00');
+  assert.equal(await page.evaluate(() => document.querySelector('#note .body h3 + p')?.textContent), 'Daily card.');
+
+  await pick(page, 'Server key');
+  rows = await rowsOf(page);
+  assert.equal(valueOf(rows, 'Host').value, 'box.example.com');
+  assert.equal(valueOf(rows, 'Public key').value, 'ssh-ed25519 AAAAC3Nza lena@laptop');
+  assert.equal(await reveal(page, 'Private key'), 'PRIVATE-KEY-LINE-1\nPRIVATE-KEY-LINE-2');
+  assert.equal(await reveal(page, 'Passphrase'), 'correct horse');
+
+  await pick(page, 'Passport');
+  rows = await rowsOf(page);
+  assert.equal(valueOf(rows, 'Name').value, 'Lena Berg');
+  assert.equal(valueOf(rows, 'Date of birth').value, '1988-02-03');
+  assert.equal(await reveal(page, 'Passport number'), 'X1234567');
+  assert.equal(await reveal(page, 'Social security or national ID number'), '756.1234.5678.97');
+  assert.equal(valueOf(rows, 'Address').value, 'Seeweg 2\nThun, 3600\nSwitzerland');
+
+  await pick(page, 'Home Wi-Fi');
+  rows = await rowsOf(page);
+  assert.equal(valueOf(rows, 'Network name').value, 'Berghaus');
+  assert.equal(await reveal(page, 'Password'), 'edelweiss-2026');
+  assert.equal(valueOf(rows, 'Security').value, 'WPA');
+});
+
+await check('a bookmark, a contact with its photo, a journal entry and an event', async () => {
+  await pick(page, 'Lake webcam');
+  let rows = await rowsOf(page);
+  assert.deepEqual(rows.map((r) => [r.label, r.value]), [['Website', 'https://example.com/webcam']]);
+
+  await pick(page, 'Mara Keller');
+  rows = await rowsOf(page);
+  assert.ok(valueOf(rows, 'Photo').photo);
+  assert.equal(await page.evaluate(async () => { const i = document.querySelector('#note img.photo'); await i.decode(); return i.naturalWidth; }), 1);
+  assert.equal(valueOf(rows, 'Name').value, 'Mara Keller');
+  assert.equal(valueOf(rows, 'Phone (mobile)').value, '+41 79 555 01 23');
+  assert.equal(valueOf(rows, 'Email (work)').value, 'mara@example.com');
+  assert.equal(valueOf(rows, 'Address (home)').value, 'Dorfstrasse 1\n3718 Kandersteg\nBE\nSwitzerland');
+  assert.equal(valueOf(rows, 'Website (homepage)').value, 'https://example.com/mara');
+  assert.equal(valueOf(rows, 'Date (birthday)').value, '1990-04-12');
+  assert.ok(valueOf(rows, 'Hut (Door code)').secret);
+  assert.equal(await reveal(page, 'Hut (Door code)'), '4411');
+  assert.ok(!rows.some((r) => /photo bytes|uid/i.test(r.label)), 'bookkeeping stays out of the table');
+
+  await pick(page, 'Monday');
+  assert.match(await page.textContent('#note .nh p'), /^Journal entry · /);
+  rows = await rowsOf(page);
+  assert.deepEqual(rows.map((r) => [r.label, r.value]), [['Mood', '4'], ['Sleep', '7.5'], ['Steps', '8123']]);
+
+  await pick(page, 'Hut dinner');
+  rows = await rowsOf(page);
+  assert.deepEqual(rows.map((r) => [r.label, r.value]), [['Start', '2026-12-20T18:00:00.000Z'], ['End', '2026-12-20T20:00:00.000Z']]);
+});
+
+await check('Save the plain zip gives the very zip the app sealed, and the JSON and Markdown saves hold every item', async () => {
+  const zip = await download(page, '#save-zip');
+  assert.equal(zip.name, 'w24-decrypted.zip');
+  assert.ok(zip.bytes.equals(readFileSync(fx('w24.plain.zip'))), 'the saved zip differs from the one the app sealed');
+  const json = JSON.parse((await download(page, '#save-json')).bytes.toString('utf8'));
+  assert.equal(json.version, 3);
+  assert.equal(json.notes.length, 16);
+  assert.equal(json.folders.length, 3);
+  const login = json.notes.find((n) => n.title === 'Mail');
+  assert.equal(JSON.parse(login.body).password, 'Tr0ub4dor&3 <b>"x"');
+  assert.equal(login.trackers.login.fields[0].value, 'ZX-9981-QQ');
+  assert.equal(json.notes.find((n) => n.title === 'Old draft').trashed, 1);
+  const md = (await download(page, '#save-md')).bytes.toString('utf8');
+  assert.match(md, /^# Trip plan\n/);
+  assert.match(md, /\*\*Password:\*\* Tr0ub4dor&3 <b>"x"/);
+  assert.match(md, /\*\*Recovery code:\*\* ZX-9981-QQ/);
+  assert.match(md, /\*\*Start:\*\* 2026-12-20T18:00:00\.000Z/, 'the saved values of a plain item are in the Markdown save');
+  assert.match(md, /\*\*Mood:\*\* 4/);
+  assert.ok(!md.includes('# Old draft'), 'the trash stays out of the Markdown save');
+});
+
+if (shots) {
+  mkdirSync(shots, { recursive: true });
+  await pick(page, 'Mail');
+  await page.screenshot({ path: path.join(shots, `${browserName}-login.png`) });
+  await pick(page, 'Trip plan');
+  await page.screenshot({ path: path.join(shots, `${browserName}-note.png`) });
+}
+
+await check('Close clears the page and lets the pictures go', async () => {
+  const blobSrc = await page.evaluate(() => { for (const b of document.querySelectorAll('#list button.row')) if (b.querySelector('.t').textContent.includes('Trip plan')) b.click(); return document.querySelector('#note .body img').src; });
+  await page.click('#close');
+  const got = await page.evaluate(() => ({ open: !document.getElementById('open').hidden, vault: document.getElementById('vault').hidden, phrase: document.getElementById('phrase').value, note: document.getElementById('note').innerHTML, list: document.getElementById('list').innerHTML, file: document.getElementById('file').files.length, tags: document.getElementById('tags').innerHTML, kinds: document.getElementById('kind').options.length, count: document.getElementById('count').textContent, q: document.getElementById('q').value }));
+  assert.deepEqual(got, { open: true, vault: true, phrase: '', note: '', list: '', file: 0, tags: '', kinds: 0, count: '', q: '' });
+  // The saves let their own address go a few seconds after the click.
+  await page.waitForFunction(() => window.__liveUrls.size === 0, null, { timeout: 8000 }).catch(() => {});
+  assert.deepEqual(await page.evaluate(() => [...window.__liveUrls]), [], 'addresses the page made are still live after Close');
+  // Firefox keeps a drawn picture in its picture cache under the old address, so the reload check is for the others.
+  if (browserName !== 'firefox') {
+    expectRevoked = true;
+    const stillThere = await page.evaluate((src) => new Promise((done) => { const i = new Image(); i.onload = () => done(true); i.onerror = () => done(false); i.src = src; }), blobSrc);
+    await page.waitForTimeout(100);
+    expectRevoked = false;
+    assert.equal(stillThere, false, 'a picture address still works after Close');
+  }
+});
+
+await check('a notes backup says what it does not hold, and shows placeholders for pictures and files', async () => {
+  const r = await attempt(page, fx('w24.pnbackup'), w24);
+  assert.ok(r.opened, r.status);
+  assert.match(await page.textContent('#notice'), /notes backup: text only/);
+  assert.equal(await page.isVisible('#save-zip'), false);
+  await pick(page, 'Trip plan');
+  const body = await page.textContent('#note .body');
+  assert.match(body, /\[picture: Lake, not in a notes backup\]/);
+  assert.match(body, /\[file: Trip plan \(final\)\.txt, not in a notes backup\]/);
+  assert.match(body, /\[picture: Scan, not in a notes backup\]/);
+  assert.match(await page.textContent('#note .nh p'), /in Travel \/ Alps \/ lakes/);
+  await pick(page, 'Mara Keller');
+  assert.equal(valueOf(await rowsOf(page), 'Photo').value, 'A picture, not in a notes backup');
+  await pick(page, 'Mail');
+  assert.match(await page.textContent('#note .body ul'), /recovery codes\.txt \(37 B\) \[not in a notes backup\]/);
+  if (shots) {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.screenshot({ path: path.join(shots, `${browserName}-phone.png`), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+});
+await page.close();
+
+// ---- backups the app would not write: old, odd and hostile -------------------
+
+const crafted = writeCrafted(path.join(os.tmpdir(), `pn-opener-crafted-${process.pid}`), w24);
+const safety = (p) => p.evaluate(() => ({
+  pwned: window.__pwned,
+  handlers: [...document.querySelectorAll('#note *, #list *')].filter((e) => [...e.attributes].some((a) => a.name.startsWith('on'))).map((e) => e.outerHTML.slice(0, 200)),
+  links: [...document.querySelectorAll('#note .body a')].map((a) => ({ href: a.getAttribute('href'), names: [...a.attributes].map((x) => x.name).sort().join(' '), text: a.textContent, inner: a.querySelectorAll('a').length })),
+  marks: /[\uE000\uE001]/.test(document.getElementById('note').innerHTML),
+  text: document.querySelector('#note .body').textContent,
+}));
+
+const odd = await fresh();
+await check('the hand-made notes backup opens: flags spelled true count, a kind named like a built-in is only a name', async () => {
+  const r = await attempt(odd, crafted.odd, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(r.summary, /9 items, 1 in trash/);
+  const rows = () => odd.evaluate(() => [...document.querySelectorAll('#list button.row')].map((b) => [b.querySelector('.t').textContent.replace(/^★ /, ''), b.querySelector('.m').textContent]));
+  let list = await rows();
+  assert.equal(list[0][0], 'Starred with true', 'the starred item leads');
+  assert.match(list[0][1], /archived · PIN$/);
+  assert.ok(!list.some(([t]) => t === 'Flagged with true'), 'an item trashed with "true" is in the live list');
+  assert.match(list.find(([t]) => t === 'Odd kind')[1], /^Constructor · /);
+  assert.ok((await odd.evaluate(() => [...document.getElementById('kind').options].map((o) => o.textContent))).includes('Constructor (1)'));
+  await odd.check('#trash');
+  list = await rows();
+  assert.deepEqual(list.map(([t]) => t), ['Flagged with true']);
+  await odd.uncheck('#trash');
+  await pick(odd, 'Starred with true');
+  assert.match(await odd.textContent('#note .nh p'), /read-only · PIN-protected in the app · archived$/);
+});
+
+await check('a link cannot carry a held piece into an address: no handler, no nested link, no stray mark', async () => {
+  await pick(odd, 'Marks');
+  const got = await safety(odd);
+  assert.equal(got.pwned, undefined);
+  assert.deepEqual(got.handlers, []);
+  assert.equal(got.marks, false, 'a private mark is left in the page');
+  assert.deepEqual(got.links.map((l) => l.href), ['https://x.example/', 'https://evil.example/onmouseover=window.__pwned=2//', 'https://evil.example/onfocus=window.__pwned=2//', 'https://pics.example/p.png', 'https://z.example/']);
+  for (const l of got.links) { assert.equal(l.names, 'href rel target'); assert.equal(l.inner, 0); }
+  assert.equal(got.links[3].text, 'shot one two');
+  // A link whose address holds code is shown as typed; the plain start of the address is still a link, and stops at the code.
+  assert.match(got.text, /\[label\]\(https:\/\/z\.example\/code\)/);
+  assert.match(got.text, /typed marks 0 end/);
+});
+
+await check('headings keep a # that belongs to the text, and a table keeps a row of dashes that is data', async () => {
+  await pick(odd, 'Headings');
+  assert.deepEqual(await odd.evaluate(() => ['h1', 'h2', 'h3', 'h4'].map((h) => document.querySelector('#note .body ' + h)?.textContent)), ['Learning C#', 'Closed', 'C# and F#', '']);
+  await pick(odd, 'Tables');
+  const tables = await odd.evaluate(() => [...document.querySelectorAll('#note .body table.md')].map((t) => ({ head: [...t.querySelectorAll('th')].map((c) => c.textContent), rows: [...t.querySelectorAll('tbody tr')].map((tr) => [...tr.cells].map((c) => c.textContent)) })));
+  assert.deepEqual(tables, [{ head: ['Item', 'Count'], rows: [['-', '-'], ['apples', '3']] }, { head: [], rows: [['a', 'b'], ['c', 'd']] }]);
+});
+
+await check('a vault item with an empty or unknown body still shows its custom fields, and keeps the unknown text behind Stored data', async () => {
+  await pick(odd, 'Empty login');
+  let rows = await rowsOf(odd);
+  assert.deepEqual(rows.map((r) => [r.label, r.secret]), [['Backup code', true], ['Expires', false]]);
+  assert.ok(!(await odd.innerHTML('#note')).includes('ODD-7781'));
+  assert.equal(await reveal(odd, 'Backup code'), 'ODD-7781');
+
+  await pick(odd, 'Old-style login');
+  assert.ok(!(await odd.innerHTML('#note')).includes('hunter2-legacy'), 'the unknown text of a vault item is in the page before it is asked for');
+  assert.match(await odd.textContent('#note .body'), /not in the form this page knows/);
+  await odd.click('#note details.raw summary');
+  await odd.waitForFunction(() => document.querySelector('#note details.raw code').textContent !== '');
+  assert.match(await odd.textContent('#note details.raw code'), /hunter2-legacy/);
+
+  await pick(odd, 'Plain bookmark');
+  assert.equal(await odd.getAttribute('#note .body a[target=_blank]', 'href'), 'https://example.com/plain');
+});
+
+await check('what the app keeps beside an item that this page has no name for is listed, hidden until Show', async () => {
+  await pick(odd, 'Login of the future');
+  const rows = await rowsOf(odd);
+  assert.deepEqual(rows.map((r) => [r.label, r.secret]), [['Username', false], ['Password', true], ['To string', false], ['Constructor', false], ['Future key', true], ['Nested', true], ['Card', true]]);
+  assert.equal(valueOf(rows, 'To string').value, 'proto-name-1');
+  const html = await odd.innerHTML('#note');
+  for (const secret of ['future-secret-42', 'foreign-99']) assert.ok(!html.includes(secret), `${secret} is in the page before Show`);
+  assert.equal(await reveal(odd, 'Future key'), 'future-secret-42');
+  assert.match(await reveal(odd, 'Card'), /foreign-99/);
+  const md = (await download(odd, '#save-md')).bytes.toString('utf8');
+  assert.match(md, /\*\*Backup code:\*\* ODD-7781/, 'the custom field of the empty login is in the Markdown save');
+  assert.match(md, /user lena \/ pass hunter2-legacy/);
+  assert.match(md, /\*\*Future key:\*\* future-secret-42/);
+});
+
+await check('Close empties the search, the kinds and the tags too', async () => {
+  await odd.fill('#q', 'apples');
+  await odd.click('#tags [data-tag="fruit"]');
+  assert.equal(await odd.evaluate(() => document.querySelectorAll('#list button.row').length), 1);
+  await odd.click('#close');
+  assert.deepEqual(await odd.evaluate(() => ({ tags: document.getElementById('tags').innerHTML, kinds: document.getElementById('kind').options.length, count: document.getElementById('count').textContent, q: document.getElementById('q').value, trash: document.getElementById('trash').checked })), { tags: '', kinds: 0, count: '', q: '', trash: false });
+  const r = await attempt(odd, fx('w12.pnbackup'), w12);
+  assert.ok(r.opened, r.status);
+  assert.equal(await odd.evaluate(() => document.querySelectorAll('#list button.row').length), 15);
+});
+
+await check('a file name that carries the page\'s own marks cannot break out of its place', async () => {
+  await odd.click('#close');
+  const r = await attempt(odd, crafted.marked, w24);
+  assert.ok(r.opened, r.status);
+  await pick(odd, 'Marked name');
+  const got = await safety(odd);
+  assert.equal(got.pwned, undefined);
+  assert.deepEqual(got.handlers, []);
+  assert.equal(got.marks, false);
+  assert.deepEqual(got.links.map((l) => l.names), ['href rel target', 'class download href']);
+  assert.equal(await odd.getAttribute('#note .body a.filelink', 'download'), 'evil0.txt');
+  assert.equal((await download(odd, '#note .body a.filelink')).bytes.toString('utf8'), 'plain');
+});
+await odd.close();
+
+// ---- backups from a later version of the app, as far as that can be guessed ----
+
+const later = await fresh();
+await check('a notes backup with a higher format number, an unknown kind and unknown keys opens, and its save loses nothing', async () => {
+  const r = await attempt(later, crafted.futureJson, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(await later.textContent('#notice'), /format version 4\. This page was written for version 3/);
+  const meta = await later.evaluate(() => Object.fromEntries([...document.querySelectorAll('#list button.row')].map((b) => [b.querySelector('.t').textContent, b.querySelector('.m').textContent])));
+  assert.match(meta['Hologram item'], /^Hologram · /);
+  await pick(later, 'Hologram item');
+  assert.match(await later.textContent('#note .body'), /"beam":"blue","power":7/);
+  assert.deepEqual(JSON.parse((await download(later, '#save-json')).bytes.toString('utf8')), futureJson);
+  await later.click('#close');
+});
+
+await check('a full backup with a higher format number and files in unknown places opens, lists them, and its plain zip is whole', async () => {
+  const r = await attempt(later, crafted.futureZip, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(r.summary, /1 item/);
+  const notice = await later.textContent('#notice');
+  assert.match(notice, /format version 3\. This page was written for version 2/);
+  assert.deepEqual(await later.evaluate(() => [...document.querySelectorAll('#notice a.filelink')].map((a) => a.textContent)), ['notes/moved.md', 'tasks.db', 'sketches/a.bin']);
+  const db = await download(later, '#notice a.filelink:nth-of-type(1) >> nth=1');
+  assert.equal(db.bytes.toString('utf8'), 'a database this page does not know');
+  assert.ok((await download(later, '#save-zip')).bytes.equals(Buffer.from(futureZip)));
+  await later.click('#close');
+});
+
+await check('a backup the phrase opens but this page cannot read is not turned away: it says so and saves what was decrypted', async () => {
+  let r = await attempt(later, crafted.noNotesZip, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(r.summary, /0 items/);
+  assert.match(await later.textContent('#notice'), /The phrase is right.*found no items.*Save the plain zip/s);
+  assert.ok((await download(later, '#save-zip')).bytes.equals(Buffer.from(noNotesZip)));
+  await later.click('#close');
+
+  r = await attempt(later, crafted.noNotesJson, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(await later.textContent('#notice'), /The phrase is right.*found no items.*Save decrypted JSON/s);
+  assert.deepEqual(JSON.parse((await download(later, '#save-json')).bytes.toString('utf8')), noNotesJson);
+  await later.click('#close');
+
+  r = await attempt(later, crafted.unknown, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(r.summary, /decrypted, 306 B/);
+  assert.match(await later.textContent('#notice'), /The phrase is right.*not laid out in a way this page knows.*Save the decrypted file/s);
+  assert.deepEqual(await later.evaluate(() => ['save-zip', 'save-json', 'save-md', 'save-raw'].map((id) => document.getElementById(id).hidden)), [true, true, true, false]);
+  const raw = await download(later, '#save-raw');
+  assert.equal(raw.name, 'unknown-decrypted.bin');
+  assert.ok(raw.bytes.equals(unknownBytes));
+  // The wrong phrase is still the wrong phrase.
+  await later.click('#close');
+  r = await attempt(later, crafted.unknown, w12);
+  assert.equal(r.opened, false);
+  assert.match(r.status, /does not open this file/);
+  assert.match(r.status, /newer than this page knows/);
+});
+await later.close();
+
+await check('text built to stall or crash the page does neither: every such note draws within seconds', async () => {
+  const slow = await fresh();
+  const limit = (what, ms, work) => Promise.race([work, new Promise((_, no) => setTimeout(() => no(new Error(`${what} took more than ${ms / 1000} s`)), ms))]);
+  try {
+    let at = Date.now();
+    const r = await limit('opening', 15000, attempt(slow, crafted.slow, w24));
+    assert.ok(r.opened, r.status);
+    const opened = Date.now() - at;
+    const drawn = {};
+    for (const title of Object.keys(SLOW_LINES)) {
+      at = Date.now();
+      await limit(`drawing "${title}"`, 8000, (async () => {
+        await pick(slow, title);
+        // Reading a size makes the browser lay the note out now, inside the limit.
+        await slow.evaluate((t) => { if (document.querySelector('#note h2').textContent !== t) throw new Error('not drawn'); return document.getElementById('note').offsetHeight; }, title);
+      })());
+      drawn[title] = Date.now() - at;
+    }
+    const slowest = Object.entries(drawn).sort((a, b) => b[1] - a[1])[0];
+    console.log(`       opened in ${opened} ms; slowest note "${slowest[0]}" drew in ${slowest[1]} ms`);
+    const count = (sel) => slow.evaluate((s) => document.querySelectorAll(s).length, sel);
+    await pick(slow, 'heading of hashes');
+    assert.equal(await slow.evaluate(() => document.querySelector('#note .body h1')?.textContent.slice(-3)), '# x');
+    await pick(slow, 'stars');
+    assert.equal(await count('#note .body em'), 0, 'a line of tens of thousands of pieces is drawn plain');
+    assert.equal((await slow.textContent('#note .body')).length, SLOW_LINES.stars.length);
+    await pick(slow, 'table cells');
+    assert.equal(await count('#note .body table'), 0, 'a row thousands of cells wide is drawn plain');
+    await pick(slow, 'list levels');
+    assert.equal(await slow.evaluate(() => { let deepest = 0; for (const li of document.querySelectorAll('#note .body li')) { let d = 0; for (let e = li; e; e = e.parentElement) if (e.tagName === 'UL') d++; deepest = Math.max(deepest, d); } return deepest; }), 12);
+    assert.equal(await count('#note .body li'), 1500, 'every item of the deep list is still there');
+    await pick(slow, 'list items');
+    assert.match(await slow.textContent('#note .body p.muted'), /a great many parts, so it is shown plain/);
+    assert.equal(await count('#note .body li'), 0);
+    assert.equal((await slow.textContent('#note .body pre')).trim(), SLOW_LINES['list items'].trim());
+    await pick(slow, 'Many breaks');
+    assert.match(await slow.textContent('#note .body'), /^first\s*last$/);
+  } finally {
+    slow.close().catch(() => {});
+  }
+});
+
+if (shots) {
+  const first = await fresh();
+  await first.fill('#phrase', w24.split(' ').slice(0, 9).join(' '));
+  await first.screenshot({ path: path.join(shots, `${browserName}-open.png`) });
+  await first.emulateMedia({ colorScheme: 'dark' });
+  await attempt(first, fx('w24.pnbackupz'), w24);
+  await pick(first, 'Mara Keller');
+  await first.screenshot({ path: path.join(shots, `${browserName}-dark.png`) });
+  await first.close();
+}
+
+await check('the page asked for nothing outside itself, and nothing was refused or thrown', async () => {
+  const outside = requests.filter((u) => !u.startsWith('file:') && !u.startsWith('blob:') && !u.startsWith('data:'));
+  assert.deepEqual(outside, []);
+  const pageFile = pathToFileURL(pagePath).href;
+  // Firefox reports no request for a page opened from disk; the others report the page itself and nothing else.
+  assert.deepEqual([...new Set(requests.filter((u) => u.startsWith('file:') && u !== pageFile))], []);
+  assert.deepEqual(errors, []);
+});
+
+await browser.close();
+console.log(`\n${browserName}: ${passed} passed, ${failed.length} failed`);
+if (failed.length) { console.log(failed.map((f) => `  - ${f}`).join('\n')); process.exit(1); }
