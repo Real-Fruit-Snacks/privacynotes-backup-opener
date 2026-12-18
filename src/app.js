@@ -72,13 +72,14 @@
     words.forEach((w, i) => { if (!WORDS.has(w)) unknown.push({ w, at: i + 1 }); });
     if (unknown.length) {
       const lines = unknown.slice(0, 4).map(({ w, at }) => {
+        if ($('phrase').classList.contains('masked')) return 'Word ' + at + ' is not in the word list. Show your phrase to check the spelling.';
         const near = nearWords(w);
         return 'Word ' + at + ', "' + w + '", is not in the word list.' + (near.length ? ' Did you mean ' + near.map((n) => '"' + n + '"').join(' or ') + '?' : '');
       });
       if (unknown.length > 4) lines.push('And ' + (unknown.length - 4) + ' more.');
       return lines.join('\n');
     }
-    if (!LENGTHS.includes(words.length)) return 'A recovery phrase has 12 or 24 words. This one has ' + words.length + '.';
+    if (!LENGTHS.includes(words.length)) return 'Use 12, 15, 18, 21 or 24 words. This phrase has ' + words.length + '.';
     if (!lib.validateMnemonic(words.join(' '), lib.wordlist)) return 'Every word is a real one, but together they are not a valid phrase. One word is probably wrong, or two have changed places.';
     return '';
   }
@@ -121,7 +122,7 @@
 
   // ---- opening the file ---------------------------------------------------
 
-  const WRONG_PHRASE = 'This phrase does not open this file.\nThe words are a valid phrase, so most likely they are not the ones this backup was made with. If you replaced your phrase in the app, use the one the account had when the backup was made. If you are sure of the phrase, the file is damaged, or it comes from a version of the app newer than this page knows: the line at the foot of the page says which versions it was built for.';
+  const WRONG_PHRASE = 'This phrase does not open this file. If you replaced your phrase, use the earlier one. If the words match, the file may be damaged or use a newer format. See Help for compatible versions.';
 
   function unseal(bytes, key) {
     if (bytes.length < 41) throw new Error('This file is too small to be a backup.');
@@ -176,7 +177,7 @@
     for (const f of Array.isArray(json.folders) ? json.folders : []) if (isObject(f) && typeof f.id === 'string') folders.set(f.id, f);
     const listed = Array.isArray(json.notes);
     const notes = listed ? json.notes.filter(isObject).map((n) => tidyNote(n, folderPathOf(folders, n.folderId))) : [];
-    return { kind: 'text', version: json.version, exportedAt: String(json.exportedAt ?? ''), notes, folderCount: folders.size, raw: json, media: new Map(), byFileId: new Map(), byImageId: new Map(), extras: [], missing: 0, noNotes: !listed };
+    return { kind: 'text', version: json.version, exportedAt: String(json.exportedAt ?? ''), notes, folderCount: folders.size, plain, media: new Map(), byFileId: new Map(), byImageId: new Map(), extras: [], missing: 0, noNotes: !listed };
   }
 
   // The full backup: a zip of manifest.json, one Markdown file per item with a
@@ -677,12 +678,12 @@
       add('Persona', at < 0 ? 'A persona that is not in this backup' : notes[at].title || '(untitled)', at < 0 ? {} : { goto: at });
     }
 
-    // Whatever else the item holds, so a field this page has no name for is never left out.
+    // A value newly introduced in a vault item could be sensitive. Reveal it only on request.
     for (const k of Object.keys(data)) {
       if (used.has(k) || QUIET.has(k)) continue;
       const v = data[k];
       if (blank(v)) continue;
-      add(LABEL[k] || human(k), valueText(v), { secret: SECRET.has(k), mono: typeof v === 'object' });
+      add(LABEL[k] || human(k), valueText(v), { secret: VAULT_KINDS.has(kind) || SECRET.has(k), mono: typeof v === 'object' });
     }
 
     customFields(extras.fields, rows, '');
@@ -711,7 +712,7 @@
     return rows.map((r) => {
       let td;
       if (r.photo) td = '<img class="photo" src="' + esc(r.photo) + '" alt="">';
-      else if (r.secret) { const i = cell(r.value); td = '<span class="secret" data-cell="' + i + '">••••••••</span><span class="acts"><button type="button" class="mini reveal" data-cell="' + i + '" aria-label="Show ' + esc(r.label) + '">Show</button> <button type="button" class="mini copy" data-cell="' + i + '" aria-label="Copy ' + esc(r.label) + '">Copy</button></span>'; }
+      else if (r.secret) { const i = cell(r.value); td = '<span class="secret" data-cell="' + i + '">••••••••</span><span class="acts"><button type="button" class="mini reveal" aria-pressed="false" data-cell="' + i + '" aria-label="Show ' + esc(r.label) + '">Show</button> <button type="button" class="mini copy" data-cell="' + i + '" aria-label="Copy ' + esc(r.label) + '">Copy</button></span>'; }
       else {
         const shown = r.goto !== undefined ? '<button type="button" class="linkish" data-goto="' + r.goto + '">' + esc(r.value) + '</button>'
           : r.web && isWebLink(r.value) ? webLink(r.value, esc(r.value))
@@ -748,14 +749,17 @@
     return rows;
   }
 
-  function storedData(n) {
+  function storedText(n) {
     let body = n.body;
     try { body = JSON.stringify(JSON.parse(n.body), null, 2); } catch { /* shown as stored */ }
     const values = n.trackers ? '\n\nSaved values:\n' + JSON.stringify(n.trackers, null, 2) : '';
-    // Filled only while it is open (renderNote), so a secret is not in the page before somebody asks for it.
-    return '<details class="raw" data-cell="' + cell(body + values) + '"><summary>Stored data, exactly as the app keeps it</summary><pre><code></code></pre></details>';
+    return body + values;
   }
 
+  // Keep stored fields out of the document until the reader requests them.
+  function storedData(n) {
+    return '<details class="raw" data-cell="' + cell(storedText(n)) + '"><summary>View stored data, including hidden fields</summary><pre><code></code></pre></details>';
+  }
   // ---- drawing the list and the open item ---------------------------------
 
   let current = -1;
@@ -767,15 +771,54 @@
   const kindName = (n) => KIND[n.type] || human(n.type);
   const dateText = (s) => { const d = new Date(s); return s && !Number.isNaN(d.getTime()) ? d.toLocaleString() : String(s || ''); };
 
+  // Only a table wider than its pane needs a separate keyboard scroll stop.
+  const tables = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      if (target.scrollWidth > target.clientWidth + 1) {
+        target.tabIndex = 0;
+        target.setAttribute('role', 'region');
+        target.setAttribute('aria-label', 'Note table. Scroll horizontally for more columns.');
+      } else {
+        for (const name of ['tabindex', 'role', 'aria-label']) target.removeAttribute(name);
+      }
+    }
+  });
+
+  function showEmpty(message) {
+    tables.disconnect();
+    const detail = !notes.length ? 'Check the backup details before exporting a copy.'
+      : message === 'No results' ? 'Try a different search or change the filters.'
+      : 'Select a title from the list to read it here.';
+    $('note').removeAttribute('aria-labelledby');
+    current = -1;
+    cellValues = [];
+    $('vault').classList.remove('reading');
+    $('note').innerHTML = '<div class="empty"><span class="empty-symbol" aria-hidden="true"></span>' +
+      '<h2>' + esc(message) + '</h2><p class="muted">' +
+      detail + '</p></div>';
+    $('note').scrollTop = 0;
+  }
+
+  function inScope(n) {
+    return showTrash ? n.trashed === 1 : n.trashed !== 1;
+  }
+
   function renderList() {
+    if (backup?.noNotes || backup?.kind === 'unknown') {
+      $('count').textContent = $('list').textContent = $('note').textContent = '';
+      return;
+    }
     const q = query.trim().toLowerCase();
     const shown = notes.map((n, i) => ({ n, i }))
-      .filter(({ n }) => (showTrash ? n.trashed === 1 : n.trashed !== 1))
+      .filter(({ n }) => inScope(n))
       .filter(({ n }) => !kindFilter || n.type === kindFilter)
       .filter(({ n }) => !tag || n.tags.includes(tag))
       .filter(({ n }) => !q || n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q) || n.tags.join(' ').toLowerCase().includes(q) || (n.trackers ? JSON.stringify(n.trackers).toLowerCase().includes(q) : false))
       .sort((a, b) => (b.n.starred || 0) - (a.n.starred || 0) || String(b.n.updatedAt).localeCompare(String(a.n.updatedAt)));
-    $('count').textContent = shown.length + ' of ' + notes.filter((n) => (showTrash ? n.trashed === 1 : n.trashed !== 1)).length + (showTrash ? ' in trash' : '');
+    if (current < 0 || !shown.some(({ i }) => i === current)) {
+      showEmpty(!notes.length ? 'No items in this backup' : shown.length ? 'Choose an item' : 'No results');
+    }
+    $('count').textContent = shown.length + ' of ' + notes.filter(inScope).length + (showTrash ? ' in trash' : '');
     $('list').innerHTML = shown.map(({ n, i }) =>
       '<button type="button" class="row' + (current === i ? ' on' : '') + '" data-open="' + i + '"' + (current === i ? ' aria-current="true"' : '') + '>' +
       '<span class="t">' + (n.starred ? '★ ' : '') + esc(n.title || '(untitled)') + '</span>' +
@@ -809,31 +852,70 @@
       main = textHtml(n.body) + (more.length ? '<h3>Saved values</h3><table class="fields"><tbody>' + rowsHtml(more) + '</tbody></table>' : '');
     }
     const facts = [kindName(n), n.folderPath.length ? 'in ' + n.folderPath.join(' / ') : '', 'created ' + dateText(n.createdAt), 'updated ' + dateText(n.updatedAt), n.locked ? 'read-only' : '', n.pinProtected ? 'PIN-protected in the app' : '', n.archived ? 'archived' : '', n.trashed ? 'in trash' : ''].filter(Boolean);
+    const source = isRecord || DRAWN_KINDS.has(n.type);
+    const copyText = source ? storedText(n) : n.body;
+    const copyLabel = source ? 'Copy stored data, including hidden fields' : 'Copy Markdown';
     $('note').innerHTML = '<div class="nh"><h2>' + esc(n.title || '(untitled)') + '</h2><p class="muted">' + esc(facts.join(' · ')) + '</p>' +
       (n.tags.length ? '<p>' + n.tags.map((t) => '<span class="tag">#' + esc(t) + '</span>').join(' ') + '</p>' : '') +
-      '<p><button type="button" class="mini copy" data-cell="' + cell(n.body) + '">' + (isRecord ? 'Copy the stored data' : 'Copy the text as Markdown') + '</button></p></div><div class="body">' + main + '</div>';
+      (copyText ? '<p><button type="button" class="mini copy" data-cell="' + cell(copyText) + '">' + copyLabel + '</button></p>' : '') +
+      '</div><div class="body">' + main + '</div>';
+    tables.disconnect();
+    for (const table of $('note').querySelectorAll('.tbl')) tables.observe(table);
     for (const d of $('note').querySelectorAll('details.raw')) {
       d.addEventListener('toggle', () => { d.querySelector('code').textContent = d.open ? cellValues[Number(d.dataset.cell)] ?? '' : ''; });
     }
+    $('vault').classList.add('reading');
+    $('note').setAttribute('aria-labelledby', 'item-title');
+    const heading = $('note').querySelector('.nh h2');
+    heading.id = 'item-title';
+    heading.tabIndex = -1;
     $('note').scrollTop = 0;
+    heading.focus({ preventScroll: true });
+  }
+
+  let feedbackTimer;
+  function feedback(message, failed = false) {
+    clearTimeout(feedbackTimer);
+    $('feedback').textContent = message;
+    $('feedback').className = 'rfs-toast ' + (failed ? 'is-fail' : 'is-ok');
+    if (message) feedbackTimer = setTimeout(() => feedback(''), failed ? 5500 : 2500);
   }
 
   async function copy(value, btn) {
-    const was = btn.textContent;
-    try { await navigator.clipboard.writeText(value); btn.textContent = 'Copied'; } catch { btn.textContent = 'Could not copy: press Show and copy by hand'; }
-    setTimeout(() => { btn.textContent = was; }, 1400);
+    try {
+      await navigator.clipboard.writeText(value);
+      if (btn.isConnected) feedback('Copied to the clipboard.');
+    } catch {
+      if (!btn.isConnected) return;
+      const hidden = btn.closest('td')?.querySelector('.reveal[aria-pressed="false"]');
+      const stored = btn.closest('.nh') && $('note').querySelector('details.raw:not([open])');
+      const action = hidden ? 'Select Show to reveal the field, then copy the text manually.'
+        : stored ? 'Open View stored data to select and copy the text manually.'
+        : 'Select the text and copy it manually.';
+      feedback('Clipboard unavailable. ' + action, true);
+    }
+  }
+
+  function resetFilters(trash) {
+    $('trash').checked = showTrash = trash;
+    $('q').value = query = '';
+    kindFilter = tag = '';
+    renderKinds();
+    renderTags();
   }
 
   function renderTags() {
     const counts = new Map();
-    for (const n of notes) if (n.trashed !== 1) for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
+    for (const n of notes) if (inScope(n)) for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
     const list = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    $('tags').innerHTML = list.length ? '<button type="button" class="chip' + (!tag ? ' on' : '') + '" data-tag="">All tags</button>' + list.map(([t, c]) => '<button type="button" class="chip' + (tag === t ? ' on' : '') + '" data-tag="' + esc(t) + '">#' + esc(t) + ' <small>' + c + '</small></button>').join('') : '';
+    $('tags').innerHTML = list.length ? [['', 0], ...list].map(([t, count]) =>
+      '<button type="button" class="chip" aria-pressed="' + (tag === t) + '" data-tag="' + esc(t) + '">' +
+      (t ? '#' + esc(t) + ' <small>' + count + '</small>' : 'All tags') + '</button>').join('') : '';
   }
 
   function renderKinds() {
     const counts = new Map();
-    for (const n of notes) if (n.trashed !== 1) counts.set(n.type, (counts.get(n.type) || 0) + 1);
+    for (const n of notes) if (inScope(n)) counts.set(n.type, (counts.get(n.type) || 0) + 1);
     const order = Object.keys(KIND);
     const kinds = [...counts.keys()].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
     $('kind').innerHTML = '<option value="">All kinds</option>' + kinds.map((k) => '<option value="' + esc(k) + '">' + esc(KIND[k] || human(k)) + ' (' + counts.get(k) + ')</option>').join('');
@@ -841,13 +923,13 @@
 
   function renderNotice() {
     const lines = [];
-    const newer = ' It was most likely made by a version of the app newer than this page knows: the line at the foot of the page says which versions it was built for.';
-    if (backup.kind === 'unknown') lines.push('The phrase is right: it opened this file. What is inside is not laid out in a way this page knows, so it cannot list the items.' + newer + ' Nothing is lost: "Save the decrypted file" writes what the phrase opened, exactly as it is.');
-    else if (backup.noNotes) lines.push('The phrase is right: it opened this file. This page found no items in the places it knows.' + newer + ' Nothing is lost: ' + (backup.kind === 'full' ? '"Save the plain zip"' : '"Save decrypted JSON"') + ' writes everything the phrase opened.');
-    else if (backup.kind === 'text') lines.push('This is a notes backup: text only. Pictures and attached files are not in it and show as placeholders. A full backup (.pnbackupz) holds them.');
+    const newer = ' It may come from a newer version of PrivacyNotes. See Help for the tested version.';
+    if (backup.kind === 'unknown') lines.push('Your phrase opened the file. This opener cannot read the format inside.' + newer + ' Choose Export, then Save the decrypted file to keep a copy of the original contents.');
+    else if (backup.noNotes) lines.push('Your phrase opened the file. The opener found no items in the expected folders.' + newer + ' Choose Export, then ' + (backup.kind === 'full' ? 'Save the plain ZIP' : 'Save decrypted JSON') + ' to keep the contents.');
+    else if (backup.kind === 'text') lines.push('This notes backup contains text only. Pictures and files appear as placeholders. Open a full backup (.pnbackupz) to view attachments.');
     const known = backup.kind === 'text' ? 3 : 2;
-    if (backup.version !== undefined && backup.version !== known) lines.push('This backup says it is format version ' + valueText(backup.version) + '. This page was written for version ' + known + ' and shows what it can read. The saves hold everything, shown here or not.');
-    if (backup.missing) lines.push('When this backup was made, the app could not read ' + backup.missing + (backup.missing === 1 ? ' picture or file, so it is' : ' pictures or files, so they are') + ' not in it.');
+    if (backup.version !== undefined && backup.version !== known) lines.push('This backup uses format version ' + valueText(backup.version) + '. The opener was tested with version ' + known + '. Keep the original backup. Exported text may omit unfamiliar data.');
+    if (backup.missing) lines.push('PrivacyNotes could not include ' + backup.missing + (backup.missing === 1 ? ' picture or file' : ' pictures or files') + ' when it made this backup.');
     const html = lines.map((l) => '<p>' + esc(l) + '</p>');
     // Files in the zip that are neither a note nor in one of the known folders.
     for (const e of backup.extras.slice(0, 40)) html.push('<p>Also in this backup: <a class="filelink" href="' + esc(saveUrl(e)) + '" download="' + esc(e.name) + '">' + esc(e.path) + '</a> <span class="muted">(' + esc(sizeText(e.size)) + ')</span></p>');
@@ -863,29 +945,65 @@
     current = -1; tag = ''; query = ''; kindFilter = ''; showTrash = false; cellValues = [];
     const live = notes.filter((n) => n.trashed !== 1).length;
     const trashed = notes.length - live;
-    $('summary').textContent = [name, opened.exportedAt ? 'made ' + dateText(opened.exportedAt) : '', live + (live === 1 ? ' item' : ' items') + (trashed ? ', ' + trashed + ' in trash' : ''), opened.folderCount ? opened.folderCount + (opened.folderCount === 1 ? ' folder' : ' folders') : '', opened.kind === 'full' ? 'full backup, ' + opened.media.size + (opened.media.size === 1 ? ' picture or file' : ' pictures and files') : opened.kind === 'text' ? 'notes backup' : 'decrypted, ' + sizeText(opened.plain.length)].filter(Boolean).join(' · ');
+    const unlisted = Boolean(opened.noNotes || opened.kind === 'unknown');
+    const count = unlisted ? 'items unavailable' : live + (live === 1 ? ' item' : ' items') +
+      (trashed ? ', ' + trashed + ' in trash' : '');
+    const format = opened.kind === 'full'
+      ? 'full backup' + (unlisted ? '' : ', ' + opened.media.size + (opened.media.size === 1 ? ' picture or file' : ' pictures and files'))
+      : opened.kind === 'text' ? 'notes backup' : 'decrypted, ' + sizeText(opened.plain.length);
+    const made = opened.exportedAt ? dateText(opened.exportedAt) : '';
+    const folders = opened.folderCount ? opened.folderCount + (opened.folderCount === 1 ? ' folder' : ' folders') : '';
+    $('summary').textContent = [name, made && 'made ' + made, count, folders, format].filter(Boolean).join(' · ');
+    $('short-name').textContent = name;
+    $('facts').replaceChildren();
+    for (const [key, value] of [['File', name], ['Made', made], ['Contents', [count, folders].filter(Boolean).join(' · ')], ['Format', format]]) {
+      if (!value) continue;
+      const term = document.createElement('dt');
+      const detail = document.createElement('dd');
+      term.textContent = key;
+      detail.textContent = value;
+      detail.dir = 'auto';
+      $('facts').append(term, detail);
+    }
+    $('vault').classList.toggle('unlisted', unlisted);
+    $('unlisted').hidden = !unlisted;
     // The phrase has done its work: it does not stay in the page while the backup is open.
     $('phrase').value = ''; $('phrase-hint').textContent = '';
     $('open').hidden = true; $('tagline').hidden = true;
     $('vault').hidden = false; $('close').hidden = false; $('summary').hidden = false;
     $('save-zip').hidden = opened.kind !== 'full';
-    $('save-json').hidden = $('save-md').hidden = opened.kind === 'unknown';
+    $('save-json').hidden = opened.kind === 'unknown' || (unlisted && opened.kind === 'full');
+    $('save-md').hidden = unlisted || live === 0;
     $('save-raw').hidden = opened.kind !== 'unknown';
-    $('q').value = ''; $('trash').checked = false;
-    renderKinds(); renderTags(); renderNotice(); renderList();
-    $('note').innerHTML = '<p class="muted pad">' + (notes.length ? 'Pick an item on the left. ' : 'No items to show. ') + 'Everything here is decrypted in this tab only: close the tab and it is gone.</p>';
-    $('q').focus();
+    $('json-detail').textContent = opened.kind === 'full'
+      ? 'Reconstructed notes and vault data, including trash, without attached files'
+      : 'Original JSON data, including trash';
+    maskPhrase(true);
+    resetFilters(false);
+    renderNotice();
+    renderList();
+    $(unlisted ? 'unlisted' : 'q').focus();
   }
-
   function closeBackup() {
+    tables.disconnect();
     for (const u of urls.splice(0)) URL.revokeObjectURL(u);
     backup = null; notes = []; cellValues = []; current = -1; picked = null; fileBytes = null; fileName = '';
     query = ''; tag = ''; kindFilter = ''; showTrash = false;
     $('phrase').value = ''; $('file').value = ''; $('file-name').textContent = ''; $('phrase-hint').textContent = ''; setStatus('');
     $('note').innerHTML = ''; $('list').innerHTML = ''; $('notice').innerHTML = ''; $('summary').textContent = '';
+    $('short-name').textContent = ''; $('facts').replaceChildren();
     $('tags').innerHTML = ''; $('kind').innerHTML = ''; $('count').textContent = ''; $('q').value = ''; $('trash').checked = false;
     $('vault').hidden = true; $('close').hidden = true; $('summary').hidden = true;
     $('open').hidden = false; $('tagline').hidden = false;
+    $('vault').classList.remove('reading');
+    $('note').removeAttribute('aria-labelledby');
+    $('unlisted').hidden = true;
+    $('vault').classList.remove('unlisted');
+    $('choose-label').textContent = 'Choose a file';
+    maskPhrase(true);
+    feedback('');
+    $('open').scrollTop = 0;
+    $('file').focus();
   }
 
   // ---- saving what was opened ---------------------------------------------
@@ -912,7 +1030,12 @@
   }
 
   function saveJson() {
-    const out = backup.kind === 'text' ? backup.raw : { version: 3, exportedAt: backup.exportedAt, notes: plainNotes(), ...(Array.isArray(backup.manifest.folders) ? { folders: backup.manifest.folders } : {}), ...(isObject(backup.manifest.settings) ? backup.manifest.settings : {}) };
+    // A JSON round trip can silently round large IDs and discard unknown data.
+    if (backup.kind === 'text') {
+      save([backup.plain], 'application/json', stem() + '-decrypted.json');
+      return;
+    }
+    const out = { version: 3, exportedAt: backup.exportedAt, notes: plainNotes(), ...(Array.isArray(backup.manifest.folders) ? { folders: backup.manifest.folders } : {}), ...(isObject(backup.manifest.settings) ? backup.manifest.settings : {}) };
     save([JSON.stringify(out, null, 2)], 'application/json', stem() + '-decrypted.json');
   }
 
@@ -931,7 +1054,7 @@
       if (record.notes.trim()) lines.push('**Notes:**\n\n' + record.notes);
       return head + lines.join('\n\n') + '\n';
     });
-    save([parts.join('\n\n---\n\n')], 'text/markdown', stem() + '.md');
+    save([parts.join('\n\n---\n\n')], 'text/markdown', stem() + '-decrypted.md');
   }
 
   // ---- wiring -------------------------------------------------------------
@@ -939,23 +1062,62 @@
   // The chosen file is read when Open is pressed, and kept until it opens, so a second try does not read it again.
   let picked = null;
   let fileBytes = null;
-  function setStatus(message, bad = false) { $('status').textContent = message; $('status').className = bad ? 'bad' : ''; }
+  function setStatus(message, bad = false, input = null) {
+    const status = $('status');
+    status.textContent = message;
+    status.className = bad ? 'bad' : '';
+    $('retry').hidden = !input;
+    $('retry').textContent = input ? (input === 'file' ? 'Go to file picker' : 'Check phrase') : '';
+    $('retry').dataset.target = input || '';
+    if (bad && !$('guide').open) {
+      status.focus({ preventScroll: true });
+      $('response').scrollIntoView({ block: 'nearest' });
+    }
+  }
+  $('retry').addEventListener('click', () => {
+    const field = $($('retry').dataset.target);
+    if (field) {
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'center' });
+    }
+  });
   const paint = () => new Promise((done) => setTimeout(done, 30));
+
+  const canMask = CSS.supports('-webkit-text-security', 'disc');
+  function maskPhrase(enable) {
+    $('phrase').classList.toggle('masked', canMask && enable);
+    $('visibility').hidden = !canMask;
+    $('unmask').hidden = !enable;
+    $('mask').hidden = enable;
+    $('visibility').setAttribute('aria-label', enable ? 'Show recovery phrase' : 'Hide recovery phrase');
+    if (enable) setStatus('');
+  }
+  maskPhrase(true);
+  $('visibility').addEventListener('click', () => {
+    maskPhrase(!$('phrase').classList.contains('masked'));
+  });
 
   $('file').addEventListener('change', (e) => {
     picked = e.target.files[0] || null;
     fileBytes = null;
     $('file-name').textContent = picked ? picked.name + ' (' + sizeText(picked.size) + ')' : '';
+    $('choose-label').textContent = picked ? 'Change file' : 'Choose a file';
     setStatus('');
   });
 
+  function setBusy(busy) {
+    for (const id of ['go', 'file', 'phrase', 'visibility']) $(id).disabled = busy;
+    $('busy').hidden = !busy;
+    $('go').setAttribute('aria-busy', String(busy));
+  }
+
   async function go() {
-    if (!lib) return;
-    if (!picked) { setStatus('Choose your backup file first.', true); return; }
+    if (!lib || $('go').disabled || backup) return;
+    if (!picked) { setStatus('Choose your backup file first.', true, 'file'); return; }
     const words = readWords($('phrase').value);
     const problem = phraseProblem(words);
-    if (problem) { setStatus(problem, true); return; }
-    $('go').disabled = true;
+    if (problem) { setStatus(problem, true, 'phrase'); return; }
+    setBusy(true);
     const pickedName = picked.name;
     let key = null;
     try {
@@ -972,41 +1134,119 @@
       setStatus('');
       showBackup(opened, pickedName);
     } catch (err) {
-      const hint = /\.(zip|json|md)$/i.test(pickedName) ? '\nThis page opens the sealed .pnbackup and .pnbackupz files. A .zip or .json export is not sealed: it opens without a phrase, in any unzip tool or text editor.' : '';
-      setStatus((err && err.message ? err.message : 'The file could not be opened.') + hint, true);
+      const hint = /\.(zip|json|md)$/i.test(pickedName) ? '\nAn export is not sealed. Choose the original .pnbackup or .pnbackupz instead.' : '';
+      const message = err && err.message ? err.message : 'The file could not be opened.';
+      setStatus(message + hint, true, !hint && message === WRONG_PHRASE ? 'phrase' : 'file');
     } finally {
       if (key) key.fill(0);
-      $('go').disabled = false;
+      setBusy(false);
     }
   }
 
   $('go').addEventListener('click', go);
-  $('phrase').addEventListener('input', phraseHint);
+  $('phrase').addEventListener('input', () => { if (!$('go').disabled) setStatus(''); phraseHint(); });
   $('phrase').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
-  $('q').addEventListener('input', (e) => { query = e.target.value; renderList(); });
-  $('kind').addEventListener('change', (e) => { kindFilter = e.target.value; renderList(); });
-  $('trash').addEventListener('change', (e) => { showTrash = e.target.checked; renderList(); });
-  $('tags').addEventListener('click', (e) => { const b = e.target.closest('[data-tag]'); if (!b) return; tag = b.dataset.tag; renderTags(); renderList(); });
-  $('list').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) renderNote(Number(b.dataset.open)); });
+  function refreshResults() {
+    renderList();
+    $('list').scrollTop = 0;
+  }
+  $('q').addEventListener('input', (e) => { query = e.target.value; refreshResults(); });
+  $('kind').addEventListener('change', (e) => { kindFilter = e.target.value; refreshResults(); });
+  $('trash').addEventListener('change', (e) => { resetFilters(e.target.checked); refreshResults(); });
+  $('tags').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-tag]');
+    if (!button) return;
+    tag = button.dataset.tag;
+    for (const chip of $('tags').children) chip.setAttribute('aria-pressed', String(button === chip));
+    refreshResults();
+  });
+  $('list').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-open]');
+    if (button) renderNote(Number(button.dataset.open));
+  });
+  function backToList() {
+    $('vault').classList.remove('reading');
+    const row = $('list').querySelector('[aria-current="true"]');
+    // A hidden mobile pane must not keep a revealed value or a raw record.
+    showEmpty('Choose an item');
+    if (row) {
+      row.removeAttribute('aria-current');
+      row.classList.remove('on');
+      row.focus();
+    } else $('q').focus();
+  }
+  $('back').addEventListener('click', backToList);
+  $('vault').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && current >= 0 && $('vault').classList.contains('reading') && e.target !== $('q')) {
+      backToList();
+    }
+  });
   $('note').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.goto !== undefined) { const n = notes[Number(b.dataset.goto)]; if (n && n.trashed === 1 && !showTrash) { showTrash = true; $('trash').checked = true; } renderNote(Number(b.dataset.goto)); return; }
+    if (b.dataset.goto !== undefined) {
+      const i = Number(b.dataset.goto);
+      if (!notes[i]) return;
+      if (!$('list').querySelector('[data-open="' + i + '"]')) resetFilters(notes[i].trashed === 1);
+      renderNote(i);
+      $('list').querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const value = cellValues[Number(b.dataset.cell)];
     if (value === undefined) return;
     if (b.classList.contains('copy')) { copy(value, b); return; }
     if (b.classList.contains('reveal')) {
       const span = $('note').querySelector('span.secret[data-cell="' + Number(b.dataset.cell) + '"]');
-      const hidden = b.textContent === 'Show';
+      const hidden = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(hidden));
+      b.setAttribute('aria-label', (hidden ? 'Hide ' : 'Show ') + b.closest('tr').querySelector('th').textContent);
       span.textContent = hidden ? value : '••••••••';
       b.textContent = hidden ? 'Hide' : 'Show';
     }
   });
   $('close').addEventListener('click', closeBackup);
-  $('save-json').addEventListener('click', saveJson);
-  $('save-md').addEventListener('click', saveMarkdown);
-  $('save-zip').addEventListener('click', () => { if (backup && backup.zipBytes) save([backup.zipBytes], 'application/zip', stem() + '-decrypted.zip'); });
-  $('save-raw').addEventListener('click', () => { if (backup && backup.plain) save([backup.plain], 'application/octet-stream', stem() + '-decrypted.' + backup.ext); });
+  $('backup-details').addEventListener('click', () => $('details-dialog').showModal());
+  $('export').addEventListener('click', () => $('exports').showModal());
+  $('help').addEventListener('click', () => $('guide').showModal());
+  for (const button of document.querySelectorAll('[data-dismiss]')) {
+    button.addEventListener('click', () => button.closest('dialog').close());
+  }
+  const exportActions = {
+    'save-json': saveJson,
+    'save-md': saveMarkdown,
+    'save-zip': () => save([backup.zipBytes], 'application/zip', stem() + '-decrypted.zip'),
+    'save-raw': () => save([backup.plain], 'application/octet-stream', stem() + '-decrypted.' + backup.ext),
+  };
+  for (const [id, action] of Object.entries(exportActions)) {
+    $(id).addEventListener('click', () => {
+      if (!backup || $(id).hidden) return;
+      action();
+      $('exports').close();
+    });
+  }
 
-  if (!lib) setStatus('Part of this page did not load, so it cannot open a backup. The file may be damaged: get a fresh copy.', true);
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) $('modifier').textContent = 'Cmd';
+  let light = false;
+  $('theme').addEventListener('click', () => {
+    light = !light;
+    const apply = () => {
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      document.querySelector('meta[name="theme-color"]').content = light ? '#F5F7F9' : '#050507';
+      const name = light ? 'Switch to dark mode' : 'Switch to light mode';
+      $('theme').setAttribute('aria-label', name);
+      $('theme').title = name;
+    };
+    // Never make a transition snapshot of a phrase or an open backup.
+    if (!backup && !$('phrase').value && !picked && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // A second press can cancel the first animation before it is ready.
+      document.startViewTransition(apply).ready.catch(error => {
+        if (error.name !== 'AbortError') throw error;
+      });
+    } else apply();
+  });
+
+  if (!lib) {
+    $('go').disabled = true;
+    setStatus('The reader could not load its libraries. Download and verify a fresh copy.', true);
+  }
 })();

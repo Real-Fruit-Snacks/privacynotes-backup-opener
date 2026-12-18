@@ -56,7 +56,7 @@ async function attempt(page, file, phrase) {
   await page.click('#go');
   await page.waitForFunction(() => {
     const status = document.getElementById('status').textContent.trim();
-    return !document.getElementById('vault').hidden || (status !== '' && !status.startsWith('Opening') && !status.startsWith('Reading'));
+    return !document.getElementById('go').disabled && (!document.getElementById('vault').hidden || status !== '');
   }, null, { timeout: 30000 });
   return { opened: await page.isVisible('#vault'), status: (await page.textContent('#status')).trim(), summary: (await page.textContent('#summary')).trim() };
 }
@@ -89,6 +89,12 @@ async function reveal(page, label) {
 }
 
 async function download(page, selector) {
+  if (selector.startsWith('#save-')) {
+    await page.click('#export');
+    await page.locator('#exports').waitFor({ state: 'visible' });
+    assert.match(await page.innerText('#export-warning'), /unencrypted[\s\S]+hidden passwords[\s\S]+Filters do not limit/);
+    assert.equal(await page.evaluate(() => document.activeElement.matches('#exports [data-dismiss]')), true);
+  }
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
   return { name: dl.suggestedFilename(), bytes: readFileSync(await dl.path()) };
 }
@@ -149,6 +155,11 @@ await check('a valid phrase of the other length does not open the file, and says
   assert.equal(r.opened, false);
   assert.match(r.status, /does not open this file/);
   assert.match(r.status, /replaced your phrase/);
+  assert.ok(await page.evaluate(() => document.activeElement.id === 'status'
+    && document.getElementById('retry').getBoundingClientRect().bottom <= innerHeight + 1));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  assert.ok(await page.evaluate(() => document.activeElement.id === 'phrase'));
   r = await attempt(page, fx('w12.pnbackupz'), w24);
   assert.equal(r.opened, false);
   assert.match(r.status, /does not open this file/);
@@ -174,13 +185,23 @@ await check('each phrase mistake gets its own message, before the file is tried'
   r = await attempt(page, null, '');
   assert.match(r.status, /Type your recovery phrase first/);
   r = await attempt(page, null, w12.split(' ').slice(0, 11).join(' '));
-  assert.match(r.status, /12 or 24 words\. This one has 11\./);
+  assert.match(r.status, /12, 15, 18, 21 or 24 words\. This phrase has 11\./);
   r = await attempt(page, null, w12.replace('legal', 'leagl'));
+  if (await page.isVisible('#visibility')) {
+    assert.doesNotMatch(r.status, /leagl|legal/);
+    assert.match(r.status, /Word 1 is not in the word list/);
+    await page.click('#visibility');
+    r = await attempt(page, null, w12.replace('legal', 'leagl'));
+  }
   assert.match(r.status, /Word 1, "leagl", is not in the word list\. Did you mean "legal"\?/);
+  if (await page.isVisible('#visibility')) {
+    await page.click('#visibility');
+    assert.equal(await page.textContent('#status'), '');
+  }
   r = await attempt(page, null, w12.replace('yellow', 'year'));
   assert.match(r.status, /not a valid phrase/);
   r = await attempt(page, null, `${w12} zoo`);
-  assert.match(r.status, /This one has 13\./);
+  assert.match(r.status, /This phrase has 13\./);
   assert.equal(await page.isVisible('#vault'), false);
   await page.close();
 });
@@ -209,7 +230,7 @@ await check('a file too small or damaged is refused with a plain message', async
   assert.match(r.status, /too small to be a backup/);
   r = await attempt(page, path.join(tmp, 'damaged.pnbackup'), w24);
   assert.match(r.status, /does not open this file/);
-  assert.match(r.status, /the file is damaged/);
+  assert.match(r.status, /the file may be damaged/);
   r = await attempt(page, path.join(tmp, 'export.zip'), w24);
   assert.match(r.status, /is not sealed/);
   await page.close();
@@ -436,7 +457,7 @@ await check('a bookmark, a contact with its photo, a journal entry and an event'
   assert.deepEqual(rows.map((r) => [r.label, r.value]), [['Start', '2026-12-20T18:00:00.000Z'], ['End', '2026-12-20T20:00:00.000Z']]);
 });
 
-await check('Save the plain zip gives the very zip the app sealed, and the JSON and Markdown saves hold every item', async () => {
+await check('the plain ZIP preserves every byte, JSON includes trash and Markdown omits it', async () => {
   const zip = await download(page, '#save-zip');
   assert.equal(zip.name, 'w24-decrypted.zip');
   assert.ok(zip.bytes.equals(readFileSync(fx('w24.plain.zip'))), 'the saved zip differs from the one the app sealed');
@@ -448,7 +469,9 @@ await check('Save the plain zip gives the very zip the app sealed, and the JSON 
   assert.equal(JSON.parse(login.body).password, 'Tr0ub4dor&3 <b>"x"');
   assert.equal(login.trackers.login.fields[0].value, 'ZX-9981-QQ');
   assert.equal(json.notes.find((n) => n.title === 'Old draft').trashed, 1);
-  const md = (await download(page, '#save-md')).bytes.toString('utf8');
+  const markdown = await download(page, '#save-md');
+  assert.equal(markdown.name, 'w24-decrypted.md');
+  const md = markdown.bytes.toString('utf8');
   assert.match(md, /^# Trip plan\n/);
   assert.match(md, /\*\*Password:\*\* Tr0ub4dor&3 <b>"x"/);
   assert.match(md, /\*\*Recovery code:\*\* ZX-9981-QQ/);
@@ -456,14 +479,6 @@ await check('Save the plain zip gives the very zip the app sealed, and the JSON 
   assert.match(md, /\*\*Mood:\*\* 4/);
   assert.ok(!md.includes('# Old draft'), 'the trash stays out of the Markdown save');
 });
-
-if (shots) {
-  mkdirSync(shots, { recursive: true });
-  await pick(page, 'Mail');
-  await page.screenshot({ path: path.join(shots, `${browserName}-login.png`) });
-  await pick(page, 'Trip plan');
-  await page.screenshot({ path: path.join(shots, `${browserName}-note.png`) });
-}
 
 await check('Close clears the page and lets the pictures go', async () => {
   const blobSrc = await page.evaluate(() => { for (const b of document.querySelectorAll('#list button.row')) if (b.querySelector('.t').textContent.includes('Trip plan')) b.click(); return document.querySelector('#note .body img').src; });
@@ -486,8 +501,8 @@ await check('Close clears the page and lets the pictures go', async () => {
 await check('a notes backup says what it does not hold, and shows placeholders for pictures and files', async () => {
   const r = await attempt(page, fx('w24.pnbackup'), w24);
   assert.ok(r.opened, r.status);
-  assert.match(await page.textContent('#notice'), /notes backup: text only/);
-  assert.equal(await page.isVisible('#save-zip'), false);
+  assert.match(await page.textContent('#notice'), /notes backup contains text only/);
+  assert.equal(await page.locator('#save-zip').evaluate((element) => element.hidden), true);
   await pick(page, 'Trip plan');
   const body = await page.textContent('#note .body');
   assert.match(body, /\[picture: Lake, not in a notes backup\]/);
@@ -498,11 +513,6 @@ await check('a notes backup says what it does not hold, and shows placeholders f
   assert.equal(valueOf(await rowsOf(page), 'Photo').value, 'A picture, not in a notes backup');
   await pick(page, 'Mail');
   assert.match(await page.textContent('#note .body ul'), /recovery codes\.txt \(37 B\) \[not in a notes backup\]/);
-  if (shots) {
-    await page.setViewportSize({ width: 390, height: 800 });
-    await page.screenshot({ path: path.join(shots, `${browserName}-phone.png`), fullPage: true });
-    await page.setViewportSize({ width: 1280, height: 800 });
-  }
 });
 await page.close();
 
@@ -521,7 +531,7 @@ const odd = await fresh();
 await check('the hand-made notes backup opens: flags spelled true count, a kind named like a built-in is only a name', async () => {
   const r = await attempt(odd, crafted.odd, w24);
   assert.ok(r.opened, r.status);
-  assert.match(r.summary, /9 items, 1 in trash/);
+  assert.match(r.summary, /10 items, 1 in trash/);
   const rows = () => odd.evaluate(() => [...document.querySelectorAll('#list button.row')].map((b) => [b.querySelector('.t').textContent.replace(/^★ /, ''), b.querySelector('.m').textContent]));
   let list = await rows();
   assert.equal(list[0][0], 'Starred with true', 'the starred item leads');
@@ -559,6 +569,23 @@ await check('headings keep a # that belongs to the text, and a table keeps a row
   assert.deepEqual(tables, [{ head: ['Item', 'Count'], rows: [['-', '-'], ['apples', '3']] }, { head: [], rows: [['a', 'b'], ['c', 'd']] }]);
 });
 
+await check('wide tables scroll within the note and every column is reachable by keyboard', async () => {
+  await odd.setViewportSize({ width: 390, height: 800 });
+  await pick(odd, 'Wide table');
+  const table = odd.locator('#note .tbl[role="region"][tabindex="0"]');
+  await table.waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await odd.locator('#note .md td').last().innerText(), 'Last column');
+  assert.ok(await table.evaluate(el => el.scrollWidth > el.clientWidth && el.closest('#note').scrollWidth <= el.closest('#note').clientWidth + 1));
+  await table.focus();
+  await odd.keyboard.press('ArrowRight');
+  await odd.waitForFunction(() => document.querySelector('#note .tbl').scrollLeft > 0, null, { timeout: 3000 });
+  assert.ok(await table.evaluate(el => {
+    el.scrollLeft = el.scrollWidth;
+    return el.querySelector('td:last-child').getBoundingClientRect().right <= el.getBoundingClientRect().right + 1;
+  }));
+  await odd.setViewportSize({ width: 1280, height: 800 });
+});
+
 await check('a vault item with an empty or unknown body still shows its custom fields, and keeps the unknown text behind Stored data', async () => {
   await pick(odd, 'Empty login');
   let rows = await rowsOf(odd);
@@ -580,10 +607,11 @@ await check('a vault item with an empty or unknown body still shows its custom f
 await check('what the app keeps beside an item that this page has no name for is listed, hidden until Show', async () => {
   await pick(odd, 'Login of the future');
   const rows = await rowsOf(odd);
-  assert.deepEqual(rows.map((r) => [r.label, r.secret]), [['Username', false], ['Password', true], ['To string', false], ['Constructor', false], ['Future key', true], ['Nested', true], ['Card', true]]);
-  assert.equal(valueOf(rows, 'To string').value, 'proto-name-1');
+  assert.deepEqual(rows.map((r) => [r.label, r.secret]), [['Username', false], ['Password', true], ['To string', true], ['Constructor', true], ['Future key', true], ['Nested', true], ['Card', true]]);
   const html = await odd.innerHTML('#note');
-  for (const secret of ['future-secret-42', 'foreign-99']) assert.ok(!html.includes(secret), `${secret} is in the page before Show`);
+  for (const secret of ['proto-name-1', 'proto-name-2', 'future-secret-42', 'foreign-99']) assert.ok(!html.includes(secret), `${secret} is in the page before Show`);
+  assert.equal(await reveal(odd, 'To string'), 'proto-name-1');
+  assert.equal(await reveal(odd, 'Constructor'), 'proto-name-2');
   assert.equal(await reveal(odd, 'Future key'), 'future-secret-42');
   assert.match(await reveal(odd, 'Card'), /foreign-99/);
   const md = (await download(odd, '#save-md')).bytes.toString('utf8');
@@ -624,12 +652,14 @@ const later = await fresh();
 await check('a notes backup with a higher format number, an unknown kind and unknown keys opens, and its save loses nothing', async () => {
   const r = await attempt(later, crafted.futureJson, w24);
   assert.ok(r.opened, r.status);
-  assert.match(await later.textContent('#notice'), /format version 4\. This page was written for version 3/);
+  assert.match(await later.textContent('#notice'), /format version 4\. The opener was tested with version 3/);
   const meta = await later.evaluate(() => Object.fromEntries([...document.querySelectorAll('#list button.row')].map((b) => [b.querySelector('.t').textContent, b.querySelector('.m').textContent])));
   assert.match(meta['Hologram item'], /^Hologram · /);
   await pick(later, 'Hologram item');
   assert.match(await later.textContent('#note .body'), /"beam":"blue","power":7/);
-  assert.deepEqual(JSON.parse((await download(later, '#save-json')).bytes.toString('utf8')), futureJson);
+  const preserved = (await download(later, '#save-json')).bytes;
+  assert.deepEqual(JSON.parse(preserved.toString('utf8')), futureJson);
+  assert.ok(preserved.equals(Buffer.from(JSON.stringify(futureJson))));
   await later.click('#close');
 });
 
@@ -638,7 +668,7 @@ await check('a full backup with a higher format number and files in unknown plac
   assert.ok(r.opened, r.status);
   assert.match(r.summary, /1 item/);
   const notice = await later.textContent('#notice');
-  assert.match(notice, /format version 3\. This page was written for version 2/);
+  assert.match(notice, /format version 3\. The opener was tested with version 2/);
   assert.deepEqual(await later.evaluate(() => [...document.querySelectorAll('#notice a.filelink')].map((a) => a.textContent)), ['notes/moved.md', 'tasks.db', 'sketches/a.bin']);
   const db = await download(later, '#notice a.filelink:nth-of-type(1) >> nth=1');
   assert.equal(db.bytes.toString('utf8'), 'a database this page does not know');
@@ -649,21 +679,34 @@ await check('a full backup with a higher format number and files in unknown plac
 await check('a backup the phrase opens but this page cannot read is not turned away: it says so and saves what was decrypted', async () => {
   let r = await attempt(later, crafted.noNotesZip, w24);
   assert.ok(r.opened, r.status);
-  assert.match(r.summary, /0 items/);
-  assert.match(await later.textContent('#notice'), /The phrase is right.*found no items.*Save the plain zip/s);
+  const unlisted = async id => {
+    const summary = await later.textContent('#summary');
+    assert.match(summary, /items unavailable/);
+    assert.doesNotMatch(summary, /0 items/);
+    assert.ok(await later.isVisible('#unlisted'));
+    assert.ok(await later.isHidden('#q'));
+    assert.ok(await later.isHidden('#list'));
+    assert.doesNotMatch(await later.textContent('#note'), /No items/);
+    const formats = await later.locator('#exports .options button:not([hidden])').evaluateAll(nodes => nodes.map(n => n.id));
+    assert.deepEqual(formats, [id]);
+  };
+  await unlisted('save-zip');
+  assert.match(await later.textContent('#notice'), /Your phrase opened the file.*found no items.*Save the plain ZIP/s);
   assert.ok((await download(later, '#save-zip')).bytes.equals(Buffer.from(noNotesZip)));
   await later.click('#close');
 
   r = await attempt(later, crafted.noNotesJson, w24);
   assert.ok(r.opened, r.status);
-  assert.match(await later.textContent('#notice'), /The phrase is right.*found no items.*Save decrypted JSON/s);
-  assert.deepEqual(JSON.parse((await download(later, '#save-json')).bytes.toString('utf8')), noNotesJson);
+  assert.match(await later.textContent('#notice'), /Your phrase opened the file.*found no items.*Save decrypted JSON/s);
+  await unlisted('save-json');
+  assert.ok((await download(later, '#save-json')).bytes.equals(noNotesJson), 'Preserve every byte, including long IDs');
   await later.click('#close');
 
   r = await attempt(later, crafted.unknown, w24);
   assert.ok(r.opened, r.status);
   assert.match(r.summary, /decrypted, 306 B/);
-  assert.match(await later.textContent('#notice'), /The phrase is right.*not laid out in a way this page knows.*Save the decrypted file/s);
+  await unlisted('save-raw');
+  assert.match(await later.textContent('#notice'), /Your phrase opened the file.*cannot read the format inside.*Save the decrypted file/s);
   assert.deepEqual(await later.evaluate(() => ['save-zip', 'save-json', 'save-md', 'save-raw'].map((id) => document.getElementById(id).hidden)), [true, true, true, false]);
   const raw = await download(later, '#save-raw');
   assert.equal(raw.name, 'unknown-decrypted.bin');
@@ -673,7 +716,7 @@ await check('a backup the phrase opens but this page cannot read is not turned a
   r = await attempt(later, crafted.unknown, w12);
   assert.equal(r.opened, false);
   assert.match(r.status, /does not open this file/);
-  assert.match(r.status, /newer than this page knows/);
+  assert.match(r.status, /newer format/);
 });
 await later.close();
 
@@ -719,16 +762,167 @@ await check('text built to stall or crash the page does neither: every such note
   }
 });
 
-if (shots) {
-  const first = await fresh();
-  await first.fill('#phrase', w24.split(' ').slice(0, 9).join(' '));
-  await first.screenshot({ path: path.join(shots, `${browserName}-open.png`) });
-  await first.emulateMedia({ colorScheme: 'dark' });
-  await attempt(first, fx('w24.pnbackupz'), w24);
-  await pick(first, 'Mara Keller');
-  await first.screenshot({ path: path.join(shots, `${browserName}-dark.png`) });
-  await first.close();
-}
+// ---- keyboard, privacy and layout -----------------------------------------
+
+await check('repeated theme requests settle on the last selection', async () => {
+  const p = await fresh();
+  await p.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const target of ['light', 'dark']) {
+    await p.locator('#theme').evaluate(b => { b.click(); b.click(); b.click(); });
+    await p.waitForFunction(t => document.documentElement.dataset.theme === t, target);
+    await p.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations === 1)
+      .map(a => a.finished.catch(() => null))).then(() => true));
+    assert.equal(await p.getAttribute('html', 'data-theme'), target);
+  }
+  await p.close();
+});
+
+await check('Help, theme, errors and keyboard activation work without saving state', async () => {
+  const p = await fresh();
+  await p.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await p.reload();
+  assert.equal(await p.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark');
+  assert.equal(await p.locator('html').getAttribute('data-theme'), null);
+  await p.focus('#help');
+  await p.keyboard.press('Enter');
+  await p.locator('#guide[open]').waitFor();
+  assert.ok(await p.evaluate(() => document.activeElement.matches('#guide [data-dismiss]')));
+  await p.keyboard.press('Escape');
+  assert.ok(await p.evaluate(() => document.activeElement.id === 'help'));
+  await p.click('#theme');
+  assert.equal(await p.locator('html').getAttribute('data-theme'), 'light');
+  assert.equal(await p.getAttribute('#theme', 'aria-label'), 'Switch to dark mode');
+  await p.click('#theme');
+  assert.equal(await p.locator('html').getAttribute('data-theme'), 'dark');
+  await p.click('#go');
+  assert.match(await p.innerText('#status'), /Choose your backup/);
+  await p.setInputFiles('#file', fx('w24.pnbackupz'));
+  await p.fill('#phrase', w24);
+  assert.equal(await p.innerText('#status'), '');
+  const busy = await p.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    window.__reads = 0;
+    Blob.prototype.arrayBuffer = function () { window.__reads++; return read.call(this); };
+    const press = () => document.querySelector('#phrase').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    press();
+    press();
+    return ['go', 'phrase', 'file'].every((id) => document.getElementById(id).disabled)
+      && !document.getElementById('busy').hidden;
+  });
+  assert.equal(busy, true);
+  await p.locator('#vault').waitFor();
+  assert.equal(await p.evaluate(() => window.__reads), 1);
+  assert.ok(await p.evaluate(() => document.activeElement.id === 'q'));
+  assert.equal(await p.inputValue('#phrase'), '');
+  await p.click('#export');
+  await p.locator('#exports[open]').waitFor();
+  await p.keyboard.press('Escape');
+  assert.ok(await p.isHidden('#exports'));
+  assert.equal(await p.locator('#list button').count(), 15);
+  await p.click('#close');
+  assert.ok(await p.evaluate(() => document.activeElement.id === 'file'));
+  assert.equal(await p.innerText('#file-name'), '');
+  await p.reload();
+  assert.equal(await p.locator('html').getAttribute('data-theme'), null);
+  assert.equal(await p.inputValue('#phrase'), '');
+  await p.close();
+});
+
+await check('hidden fields, clipboard feedback and selected items follow the active view', async () => {
+  const p = await fresh();
+  assert.ok((await attempt(p, fx('w24.pnbackupz'), w24)).opened);
+  // Simulate both permission outcomes without changing the system clipboard.
+  await p.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      async writeText(text) {
+        if (window.__denied) throw new Error('unavailable');
+        window.__copied = text;
+      },
+    } });
+  });
+  await pick(p, 'Mail');
+  const reveal = p.locator('#note .reveal').first();
+  await reveal.click();
+  assert.equal(await reveal.getAttribute('aria-pressed'), 'true');
+  await p.locator('.nh .copy').click();
+  await p.waitForFunction(() => document.getElementById('feedback').textContent.includes('Copied'));
+  await p.locator('#note details.raw summary').click();
+  await p.waitForFunction(() => document.querySelector('#note details.raw code').textContent.length > 0);
+  assert.ok(await p.evaluate(() => window.__copied === document.querySelector('#note details.raw code').textContent));
+  await p.evaluate(() => { window.__denied = true; });
+  await reveal.click();
+  await p.locator('#note .reveal').first().locator('..').locator('.copy').click();
+  await p.waitForFunction(() => document.getElementById('feedback').textContent.includes('Clipboard unavailable'));
+  assert.match(await p.textContent('#feedback'), /Select Show/);
+  assert.equal(await reveal.getAttribute('aria-pressed'), 'false');
+  await p.fill('#q', 'Trip plan');
+  assert.equal(await p.locator('#note .secret, #note details, #list [aria-current]').count(), 0);
+  assert.equal(await p.locator('#note h2').innerText(), 'Choose an item');
+  await p.fill('#q', 'definitely not in these fixtures');
+  assert.equal(await p.locator('#note h2').innerText(), 'No results');
+  await p.fill('#q', '');
+  await p.click('#tags [data-tag="travel"]');
+  assert.equal(await p.getAttribute('#tags [data-tag="travel"]', 'aria-pressed'), 'true');
+  await p.check('#trash');
+  assert.equal(await p.locator('#tags [data-tag="travel"]').count(), 0);
+  assert.equal(await p.locator('#list button.row').count(), 1);
+  assert.match(await p.innerText('#list'), /Old draft/);
+  await p.click('#export');
+  await p.click('#exports [data-dismiss]');
+  assert.equal(await p.isChecked('#trash'), true);
+  await p.click('#close');
+  assert.equal(await p.textContent('#feedback'), '');
+  await p.close();
+});
+
+await check('narrow and short windows keep controls in view, and Back hides revealed content', async () => {
+  const p = await fresh();
+  const fits = async (selector) => {
+    const broken = await p.locator(selector).evaluateAll(nodes => nodes.filter(e => {
+      const b = e.getBoundingClientRect();
+      return b.width && (b.left < -1 || b.right > innerWidth + 1 || e.scrollWidth > e.clientWidth + 1);
+    }).map(e => [e.id || e.className, e.scrollWidth, e.clientWidth]));
+    assert.deepEqual(broken, []);
+  };
+  await p.setViewportSize({ width: 320, height: 568 });
+  await fits('header, .top, #open, .opening-panel, .form-area, #go');
+  await p.click('#help');
+  await fits('#guide, #guide .dialog-top');
+  await p.click('#guide [data-dismiss]');
+  const file = { name: 'Example-'.repeat(22) + '.pnbackupz', mimeType: 'application/octet-stream', buffer: readFileSync(fx('w24.pnbackupz')) };
+  assert.ok((await attempt(p, file, w24)).opened);
+  await fits('header, .top, #vault, .file-bar, .backup-info, #summary, #list, .tools, #tags');
+  await p.click('#backup-details');
+  await fits('#details-dialog, #details-dialog .dialog-top, #facts, #facts dd');
+  assert.equal(await p.locator('#facts dd').first().textContent(), file.name);
+  assert.match(await p.textContent('#facts'), /15 items, 1 in trash/);
+  await p.keyboard.press('Escape');
+  await p.locator('#details-dialog').waitFor({ state: 'hidden' });
+  assert.equal(await p.locator('#details-dialog').evaluate(d => d.open), false);
+  await pick(p, 'Mail');
+  await p.locator('#note .reveal').first().click();
+  await fits('#note, #note .nh, #note .fields, #back');
+  await p.click('#back');
+  assert.equal(await p.locator('#note .secret, #note details').count(), 0);
+  assert.ok(await p.evaluate(() => document.activeElement.matches('#list .row')));
+  await p.setViewportSize({ width: 740, height: 320 });
+  await pick(p, 'Trip plan');
+  await p.click('#export');
+  await fits('#exports, #exports .dialog-top, #exports button');
+  await p.keyboard.press('Escape');
+  await p.click('#back');
+  await p.setViewportSize({ width: 1024, height: 576 });
+  await pick(p, 'Mail');
+  await fits('header, .top, #vault, #summary, #note, .explorer, .tools, #list');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#note .nh').count(), 0);
+  await p.setViewportSize({ width: 1218, height: 901 });
+  assert.ok(await p.isVisible('#summary'));
+  assert.equal(await p.isVisible('#backup-details'), false, 'The wide layout shows the full summary');
+  await p.click('#close');
+  await p.close();
+});
 
 await check('the page asked for nothing outside itself, and nothing was refused or thrown', async () => {
   const outside = requests.filter((u) => !u.startsWith('file:') && !u.startsWith('blob:') && !u.startsWith('data:'));
@@ -738,6 +932,55 @@ await check('the page asked for nothing outside itself, and nothing was refused 
   assert.deepEqual([...new Set(requests.filter((u) => u.startsWith('file:') && u !== pageFile))], []);
   assert.deepEqual(errors, []);
 });
+
+// Optional visual QA runs after the offline checks. Playwright adds a temporary
+// "body {}" stylesheet for WebKit screenshots. The application blocks that style.
+if (shots && !failed.length) {
+  mkdirSync(shots, { recursive: true });
+  const p = await fresh();
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  const proof = async (name) => {
+    await p.evaluate(() => document.fonts.ready.then(() => true));
+    await p.screenshot({ path: path.join(shots, `${browserName}-${name}.png`), caret: 'initial' });
+  };
+  await proof('open');
+  await p.setViewportSize({ width: 390, height: 844 });
+  await proof('enter');
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.click('#theme');
+  await proof('light');
+  await p.click('#theme');
+  assert.ok((await attempt(p, fx('w24.pnbackupz'), w24)).opened);
+  await proof('list');
+  for (const [title, name] of [['Trip plan', 'note'], ['Mail', 'login'], ['Mara Keller', 'dark']]) {
+    await pick(p, title);
+    await proof(name);
+  }
+  await p.click('#export');
+  await proof('exports');
+  await p.keyboard.press('Escape');
+  await p.click('#theme');
+  await proof('reader-light');
+  await p.click('#close');
+  assert.ok((await attempt(p, crafted.noNotesZip, w24)).opened);
+  await proof('unlisted');
+  await p.click('#export');
+  await proof('preserve');
+  await p.keyboard.press('Escape');
+  await p.click('#close');
+  assert.ok((await attempt(p, crafted.odd, w24)).opened);
+  await p.setViewportSize({ width: 390, height: 800 });
+  await pick(p, 'Wide table');
+  await proof('wide-table');
+  await p.click('#close');
+  await p.click('#theme');
+  await p.setViewportSize({ width: 390, height: 800 });
+  assert.ok((await attempt(p, fx('w24.pnbackup'), w24)).opened);
+  await proof('phone-list');
+  await pick(p, 'Mail');
+  await proof('phone');
+  await p.close();
+}
 
 await browser.close();
 console.log(`\n${browserName}: ${passed} passed, ${failed.length} failed`);

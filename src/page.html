@@ -3,62 +3,146 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- No network, ever: this policy blocks every request (fetch, images, fonts, scripts). Only the two scripts and the one style sheet in this file may run, each named by its SHA-256, so nothing a note contains can run as code. -->
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#050507">
 <meta http-equiv="Content-Security-Policy" content="%%CSP%%">
 <meta name="referrer" content="no-referrer">
-<title>PrivacyNotes backup opener</title>
+<meta name="robots" content="noindex,nofollow">
+<title>PrivacyNotes Backup Opener</title>
+<link rel="icon" type="image/svg+xml" href="%%MARK%%">
 <style>%%CSS%%</style>
 </head>
-<body>
-<header>
-  <h1>PrivacyNotes backup opener</h1>
-  <span class="muted grow" id="tagline">Opens a <code>.pnbackup</code> or <code>.pnbackupz</code> file with your recovery phrase, 12 or 24 words, in this tab and with no connection. Read-only. Unofficial.</span>
-  <span id="summary" class="muted grow" hidden></span>
-  <button type="button" id="close" hidden>Close</button>
+<body class="rfs-shell">
+<header class="rfs-shell-header">
+  <div class="top">
+    <div class="wordmark"><img width="36" height="36" alt="" src="%%MARK%%"><h1>PrivacyNotes <span>Backup Opener</span></h1></div>
+    <span class="offline">%%I_SHIELD_CHECK%% Works offline</span>
+    <button type="button" id="help" class="quiet" aria-haspopup="dialog" aria-label="Help" title="Help">%%I_BOOK%%<span>Help</span></button>
+    <button type="button" id="theme" class="quiet" aria-label="Switch to light mode" title="Switch to light mode"><span class="day">%%I_SUN%%</span><span class="night">%%I_MOON%%</span></button>
+    <button type="button" id="close" hidden>%%I_CLOSE%% Close</button>
+  </div>
 </header>
 
-<section id="open">
-  <p>Keep this file somewhere you will still have it when the internet is not there, then open it in a browser. It works from disk. It sends nothing anywhere: the page's own security policy forbids every network request, and you can check that in the browser's network panel.</p>
-  <div class="field">
-    <label for="file">1. Your backup file</label>
-    <span class="file"><input type="file" id="file" accept=".pnbackup,.pnbackupz,application/octet-stream"> <span id="file-name" class="muted"></span></span>
-  </div>
-  <div class="field">
-    <label for="phrase">2. Your recovery phrase, 12 or 24 words</label>
-    <textarea id="phrase" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="phrase-hint" placeholder="the words in order, separated by spaces"></textarea>
-    <span id="phrase-hint" class="muted" aria-live="polite"></span>
-  </div>
-  <div><button type="button" class="primary" id="go">Open backup</button> <span class="muted">Ctrl+Enter also works.</span></div>
-  <p id="status" role="status" aria-live="polite"></p>
-  <div class="help muted">
-    <p><strong>Which phrase?</strong> The one the account had on the day the backup was made. If you later replaced your phrase in the app, for example 12 words with 24, a backup from before that day still opens with the earlier phrase, and a backup made after it opens with the new one.</p>
-    <p><strong>Which files?</strong> Both sealed backups the app makes, by hand or as an automatic backup: <code>.pnbackup</code> (notes and vault items as text) and <code>.pnbackupz</code> (the full backup, with pictures, audio and files).</p>
-  </div>
-</section>
-
-<section id="vault" hidden>
-  <aside>
-    <div class="tools">
-      <input type="search" id="q" placeholder="Search titles, text and tags" aria-label="Search titles, text and tags">
-      <div class="rowx">
-        <select id="kind" aria-label="Kind of item"></select>
-        <label><input type="checkbox" id="trash"> show trash</label>
-        <span id="count"></span>
+<main id="open" class="rfs-scroll-region" aria-labelledby="opening-title">
+  <div class="entry">
+    <div class="opening-panel">
+      <div class="scene">
+        <img class="mountains day" src="%%DARK%%" alt="">
+        <img class="mountains night" src="%%LIGHT%%" alt="">
+        <img class="journal" src="%%JOURNAL%%" alt="">
+        <div class="scene-copy">
+          <p class="eyebrow">Read-only</p>
+          <h2>Your original stays encrypted.</h2>
+          <p id="tagline">Read notes and save copies on this device. The opener never edits your backup or uploads it.</p>
+        </div>
       </div>
-      <div id="tags"></div>
-      <div class="rowx">
-        <button type="button" class="mini" id="save-zip" hidden>Save the plain zip</button>
-        <button type="button" class="mini" id="save-json">Save decrypted JSON</button>
-        <button type="button" class="mini" id="save-md">Save as Markdown</button>
-        <button type="button" class="mini" id="save-raw" hidden>Save the decrypted file</button>
-      </div>
+      <section class="form-area">
+        <h2 id="opening-title">Open a backup</h2>
+        <p class="intro">Use the recovery phrase from the day you made the backup.</p>
+        <div class="field">
+          <label class="field-label" for="file">Backup file</label>
+          <div class="picker">
+            <input type="file" id="file" required accept=".pnbackup,.pnbackupz,application/octet-stream" aria-describedby="file-name">
+            <span class="pick-icon">%%I_FOLDER%%</span>
+            <span class="pick-label"><strong id="choose-label">Choose a file</strong><span id="file-name" class="muted" dir="auto"></span><span id="file-types">.pnbackup or .pnbackupz</span></span>
+            %%I_CHEVRON_RIGHT%%
+          </div>
+        </div>
+        <div class="field">
+          <div class="phrase-label">
+            <label class="field-label" for="phrase">Recovery phrase</label>
+            <button type="button" class="reveal-phrase quiet" id="visibility" aria-controls="phrase" hidden>
+              <span id="unmask">%%I_EYE%% Show</span><span id="mask" hidden>%%I_EYE_OFF%% Hide</span>
+            </button>
+          </div>
+          <textarea id="phrase" required rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="phrase-help phrase-hint" placeholder="Type or paste your words in order"></textarea>
+          <span id="phrase-help" class="muted">Usually 12 or 24 words, separated by spaces</span>
+          <span id="phrase-hint" class="muted" aria-live="polite"></span>
+        </div>
+        <div class="action">
+          <button type="button" class="rfs-btn rfs-btn-beacon" id="go" aria-keyshortcuts="Control+Enter Meta+Enter">%%I_UNLOCK%% Open backup</button>
+          <span class="shortcut" aria-hidden="true"><kbd id="modifier">Ctrl</kbd> + <kbd>Enter</kbd></span>
+        </div>
+        <progress class="rfs-progress" id="busy" aria-label="Opening backup" hidden></progress>
+        <div id="response">
+          <p id="status" tabindex="-1" role="status"></p>
+          <button type="button" id="retry" class="mini" hidden></button>
+        </div>
+        <noscript>Enable JavaScript in your browser to open a backup on this device.</noscript>
+      </section>
     </div>
-    <div id="notice" hidden></div>
-    <div id="list"></div>
-  </aside>
-  <main id="note" tabindex="-1"></main>
-</section>
-<footer>Key: the phrase gives a BIP-39 seed, the seed gives a 32-byte key (HKDF-SHA256, info "privacynotes-encryption-v1"), and the key opens the file (XChaCha20-Poly1305, the first 24 bytes are the nonce). These are the app's own steps for a phrase of either length. Nothing is stored by this page. %%BUILD%%</footer>
+    <footer><span>Unofficial PrivacyNotes reader</span><span>v%%VERSION%%</span></footer>
+  </div>
+</main>
+
+<main id="vault" hidden aria-label="Backup contents">
+  <div class="file-bar">
+    <div class="backup-info">%%I_ARCHIVE%%<span id="summary" hidden></span></div>
+    <button id="backup-details" class="linkish" type="button" aria-haspopup="dialog">
+      <bdi id="short-name"></bdi><span>Backup details</span>
+    </button>
+    <button class="rfs-btn rfs-btn-beacon" id="export" type="button" aria-haspopup="dialog">%%I_DOWNLOAD%% Export</button>
+  </div>
+  <div class="explorer">
+    <aside aria-label="Items">
+      <h2 id="unlisted" hidden tabindex="-1" aria-describedby="notice">Backup opened, but items can’t be listed</h2>
+      <div class="tools">
+        <div class="search-box">%%I_SEARCH%%<input type="search" id="q" autocomplete="off" spellcheck="false" placeholder="Search titles, text and tags" aria-label="Search titles, text and tags"></div>
+        <div class="filters">
+          <select id="kind" class="rfs-select" aria-label="Kind of item"></select>
+          <label class="trash"><input type="checkbox" id="trash"> Trash only</label>
+        </div>
+        <div id="tags" role="group" aria-label="Filter by tag"></div>
+      </div>
+      <div id="notice" hidden></div>
+      <div class="count-line"><span>Items</span><span id="count" role="status"></span></div>
+      <div id="list" class="rfs-scroll-region"></div>
+    </aside>
+    <section class="reader" aria-label="Item details">
+      <button type="button" id="back" class="quiet">%%I_ARROW_LEFT%% Back to items</button>
+      <article id="note" class="rfs-scroll-region" tabindex="-1"></article>
+    </section>
+  </div>
+</main>
+
+<dialog class="rfs-dialog" id="details-dialog" aria-labelledby="details-title">
+  <div class="dialog-top">
+    <h2 id="details-title">Backup details</h2>
+    <button type="button" class="quiet" data-dismiss autofocus aria-label="Close backup details">%%I_CLOSE%%</button>
+  </div>
+  <dl id="facts"></dl>
+</dialog>
+
+<dialog class="rfs-dialog" id="exports" aria-labelledby="exports-title" aria-describedby="export-warning">
+  <div class="dialog-top">
+    <h2 id="exports-title">Export a copy</h2>
+    <button type="button" class="quiet" data-dismiss autofocus aria-label="Cancel export">%%I_CLOSE%%</button>
+  </div>
+  <p id="export-warning" class="warning"><strong>These copies are unencrypted.</strong> They can include hidden passwords and private fields. Filters do not limit the export. Choose a private location.</p>
+  <div class="options">
+    <button type="button" id="save-zip" hidden>%%I_ARCHIVE%%<span><strong>Save the plain ZIP</strong><small>Everything in the full backup, including attachments</small></span>%%I_DOWNLOAD%%</button>
+    <button type="button" id="save-json">%%I_FILE_CODE%%<span><strong>Save decrypted JSON</strong><small id="json-detail">Note data including trash, without attached files</small></span>%%I_DOWNLOAD%%</button>
+    <button type="button" id="save-md">%%I_FILE%%<span><strong>Save as Markdown</strong><small>Readable text without trash, pictures or attached files</small></span>%%I_DOWNLOAD%%</button>
+    <button type="button" id="save-raw" hidden>%%I_FILE%%<span><strong>Save the decrypted file</strong><small>Original contents in an unrecognized format</small></span>%%I_DOWNLOAD%%</button>
+  </div>
+</dialog>
+
+<dialog class="rfs-dialog" id="guide" aria-labelledby="guide-title">
+  <div class="dialog-top">
+    <h2 id="guide-title">Using the opener</h2>
+    <button type="button" class="quiet" data-dismiss autofocus aria-label="Close help">%%I_CLOSE%%</button>
+  </div>
+  <h3>Which file should I choose?</h3>
+  <p>Use a sealed PrivacyNotes backup. A <code>.pnbackup</code> file holds text and vault data. A full <code>.pnbackupz</code> can also contain pictures, audio and other files.</p>
+  <h3>Which phrase opens it?</h3>
+  <p>Use the recovery words from the day you made the backup. If you changed your phrase later, you need the earlier one. An app password or PIN cannot replace it.</p>
+  <p>Enter the English words in order. You can paste a numbered list. Most phrases have 12 or 24 words. The opener also accepts 15, 18 or 21.</p>
+  <h3>Where does my data go?</h3>
+  <p>The opener works in this tab without a connection. Close the backup to clear the view. Files you save and text you copy stay outside the opener. A web link in a note can open a separate site if you follow it.</p>
+  <p class="warning">Never send your phrase or backup to anyone for support.</p>
+  <p class="build">%%BUILD%% This independent tool is unaffiliated with PrivacyNotes.</p>
+</dialog>
+<p id="feedback" class="rfs-toast" role="status" aria-live="polite"></p>
 <script>%%LIB%%</script>
 <script>%%APP%%</script>
 </body>

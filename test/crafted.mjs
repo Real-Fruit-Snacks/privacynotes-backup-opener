@@ -34,6 +34,7 @@ const oddNotes = [
   ].join('\n\n')),
   note('Headings', '# Learning C#\n\n## Closed ##\n\n### C# and F#\n\n#### #\n'),
   note('Tables', '| Item | Count |\n| --- | ---: |\n| - | - |\n| apples | 3 |\n\nNo head:\n\n| a | b |\n| c | d |\n', { tags: ['fruit'] }),
+  note('Wide table', ['| Column header '.repeat(16) + '|', '| --- '.repeat(16) + '|', '| A value '.repeat(15) + '| Last column |'].join('\n')),
   note('Empty login', '', { type: 'login', trackers: { login: { fields: [{ id: 'f1', label: 'Backup code', value: 'ODD-7781', type: 'password' }], extraUrls: [] }, vaultExpiry: '2028-01-01' } }),
   note('Old-style login', 'user lena / pass hunter2-legacy', { type: 'login' }),
   note('Plain bookmark', 'https://example.com/plain', { type: 'link' }),
@@ -102,7 +103,8 @@ export const futureZip = zipSync({
 });
 // A zip with nothing where this page looks for notes, an object with no notes list, and bytes that are neither.
 export const noNotesZip = zipSync({ 'manifest.json': strToU8(JSON.stringify({ version: 9, format: 'privacynotes-backup', exportedAt: T })), 'vault.sqlite': strToU8('everything is in here now') });
-export const noNotesJson = { schema: 9, exportedAt: T, items: [{ id: 'a', text: 'kept' }] };
+// Preserve the exact spelling of a numeric ID beyond JavaScript's safe integer range.
+export const noNotesJson = Buffer.from(`{"schema":9,"exportedAt":"${T}","items":[{"id":9007199254740993,"text":"kept"}]}\n`);
 export const unknownBytes = Buffer.concat([Buffer.from('PNB9\u0000\u0001'), Buffer.from(Array.from({ length: 300 }, (_, i) => (i * 7) % 256))]);
 
 /** Writes the hand-made backups into `dir` and returns their paths. */
@@ -113,7 +115,7 @@ export function writeCrafted(dir, phrase) {
     futureJson: put('later.pnbackup', seal(strToU8(JSON.stringify(futureJson)), phrase)),
     futureZip: put('later.pnbackupz', seal(futureZip, phrase)),
     noNotesZip: put('no-notes.pnbackupz', seal(noNotesZip, phrase)),
-    noNotesJson: put('no-notes.pnbackup', seal(strToU8(JSON.stringify(noNotesJson)), phrase)),
+    noNotesJson: put('no-notes.pnbackup', seal(noNotesJson, phrase)),
     unknown: put('unknown.pnbackup', seal(unknownBytes, phrase)),
     odd: put('odd.pnbackup', seal(strToU8(JSON.stringify({ version: 3, exportedAt: T, notes: oddNotes })), phrase)),
     // A file whose name, as the manifest gives it, carries the page's own marks.

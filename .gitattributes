@@ -2,4 +2,7 @@
 *.pnbackup binary
 *.pnbackupz binary
 *.zip binary
+*.png binary
+*.ico binary
+*.woff2 binary
 legacy/** -text

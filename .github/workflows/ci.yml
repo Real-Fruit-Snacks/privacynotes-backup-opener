@@ -35,7 +35,11 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install the test browser
         run: node node_modules/playwright-core/cli.js install --with-deps ${{ matrix.browser }}
-      - name: Build the standalone page and release archive
-        run: npm run build
-      - name: Test the local file with the bundled sample backups
-        run: node test/run.mjs --browser ${{ matrix.browser }}
+      - name: Build and inspect the release ZIP
+        run: |
+          npm run build
+          node test/package.mjs
+      - name: Test the extracted HTML with the bundled sample backups
+        run: node test/run.mjs --browser ${{ matrix.browser }} --page dist/unpacked/privacynotes-backup-opener.html
+      - name: Check the download-only site
+        run: node test/site.mjs --browser ${{ matrix.browser }}

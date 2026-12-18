@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050507">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>privacynotes-backup-opener — Open PrivacyNotes backups offline with your recovery phrase</title>
+  <meta name="description" content="Open PrivacyNotes backups offline with your recovery phrase. Download a read-only HTML file for notes and attachments. No installation or sign-in.">
+  <link rel="canonical" href="https://real-fruit-snacks.github.io/privacynotes-backup-opener/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="PrivacyNotes Backup Opener">
+  <meta property="og:description" content="Open PrivacyNotes backups offline with your recovery phrase. Download a read-only HTML file for notes and attachments. No installation or sign-in.">
+  <meta property="og:url" content="https://real-fruit-snacks.github.io/privacynotes-backup-opener/">
+  <meta property="og:image" content="https://real-fruit-snacks.github.io/privacynotes-backup-opener/assets/social-dark.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="A journal with an orange bookmark and keyhole above the Afterglow lake">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="PrivacyNotes Backup Opener">
+  <meta name="twitter:description" content="Open PrivacyNotes backups offline with your recovery phrase. Download a read-only HTML file for notes and attachments. No installation or sign-in.">
+  <meta name="twitter:image" content="https://real-fruit-snacks.github.io/privacynotes-backup-opener/assets/social-dark.png">
+  <meta name="twitter:image:alt" content="A journal with an orange bookmark and keyhole above the Afterglow lake">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png">
+  <link rel="icon" type="image/svg+xml" href="icon.svg" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="stylesheet" href="assets/rfs.css">
+  <link rel="stylesheet" href="assets/rfs-components.css">
+  <link rel="stylesheet" href="assets/rfs-fonts.css">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="assets/rfs-motion.js"></script>
+  <script defer src="site.js"></script>
+  <!-- rfs:jsonld -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "PrivacyNotes Backup Opener",
+    "description": "Open PrivacyNotes backups offline with your recovery phrase",
+    "url": "https://real-fruit-snacks.github.io/privacynotes-backup-opener/",
+    "sameAs": "https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener",
+    "downloadUrl": "https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/download/v2.1.0/privacynotes-backup-opener-2.1.0.zip",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows, macOS, Linux",
+    "browserRequirements": "JavaScript and a desktop browser with local file support",
+    "softwareVersion": "2.1.0",
+    "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Real-Fruit-Snacks",
+      "url": "https://github.com/Real-Fruit-Snacks"
+    }
+  }
+  </script>
+  <!-- /rfs:jsonld -->
+</head>
+<body class="rfs-shell">
+  <a class="skip" href="#download">Skip to download</a>
+  <header class="rfs-shell-header">
+    <div class="wrap mast">
+      <a class="brand" href="#download">
+        <img src="icon.svg" width="40" height="40" alt="">
+        <span>PrivacyNotes <span>Backup Opener</span></span>
+      </a>
+      <nav aria-label="On this page">
+        <a href="#start">Get started</a>
+        <a href="#formats">File formats</a>
+        <a href="#verify">Verify</a>
+      </nav>
+      <a class="source" href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener">GitHub <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-arrow-up-right"></use></svg></a>
+      <button hidden id="theme" aria-label="Switch to light mode" title="Switch to light mode">
+        <svg class="rfs-icon night" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-sun"></use></svg><svg class="rfs-icon day" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-moon"></use></svg>
+      </button>
+    </div>
+  </header>
+  <div class="rfs-scroll-region" id="scroll">
+    <main>
+      <section id="download" class="hero" tabindex="-1" aria-labelledby="title">
+        <div class="wrap">
+          <div class="landscape" aria-hidden="true">
+            <img class="horizon night" src="assets/afterglow-dark.svg" width="1600" height="800" alt="" fetchpriority="high">
+            <img class="horizon day" src="assets/afterglow-light.svg" width="1600" height="800" alt="" fetchpriority="low">
+            <img class="journal" src="assets/journal.svg" width="600" height="620" alt="">
+          </div>
+          <div class="hero-copy">
+            <p class="eyebrow">Real-Fruit-Snacks</p>
+            <h1 id="title">PrivacyNotes <span>Backup Opener</span></h1>
+            <p class="lead">Open your PrivacyNotes backup offline with your recovery phrase. Read notes, find saved logins and retrieve attachments.</p>
+            <div class="actions">
+              <a id="primary" class="rfs-btn rfs-btn-beacon" href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/download/v2.1.0/privacynotes-backup-opener-2.1.0.zip"><svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-download"></use></svg> Download ZIP</a>
+              <a class="rfs-btn rfs-btn-outline" href="#verify"><svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-shield-check"></use></svg> Verify download</a>
+            </div>
+            <p class="release"><a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.1.0">v2.1.0</a><span>491 KiB</span><span>Desktop browser</span></p>
+          </div>
+        </div>
+      </section>
+      <div class="trust">
+        <div class="wrap">
+          <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-lock"></use></svg>
+          <p><strong>Keep your recovery phrase offline.</strong> Enter it only in the verified file on your device. This site never asks for it.</p>
+        </div>
+      </div>
+
+      <section id="start" class="section wrap" aria-labelledby="start-title">
+        <p class="eyebrow">Get started</p>
+        <h2 id="start-title">From download to first note</h2>
+        <ol class="steps">
+          <li>
+            <div class="step"><svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-archive"></use></svg><span>01</span></div>
+            <h3>Extract the ZIP</h3>
+            <p><a href="#verify">Check the download</a> on a trusted computer. Extract the two files to a folder you control. You can disconnect now.</p>
+          </li>
+          <li>
+            <div class="step"><svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-file-code"></use></svg><span>02</span></div>
+            <h3>Open the local file</h3>
+            <p>Open <code>privacynotes-backup-opener.html</code> in your browser. Check that the address starts with <code>file://</code> before continuing.</p>
+          </li>
+          <li>
+            <div class="step"><svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-key"></use></svg><span>03</span></div>
+            <h3>Choose your backup</h3>
+            <p>Select your backup file, enter the matching words in order and select <strong>Open backup</strong>. Search by title, text or tag.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="section wrap" id="formats" aria-labelledby="formats-title">
+        <div class="intro">
+          <p class="eyebrow">File formats</p>
+          <h2 id="formats-title">Which backup do you have?</h2>
+          <p>The opener reads a copy in memory. Your original file stays encrypted and unchanged.</p>
+        </div>
+        <div class="format-table">
+          <div class="format">
+            <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-book"></use></svg>
+            <div><h3>Notes backup</h3><p>Read text, tasks and vault entries. Pictures and attached files appear as placeholders.</p></div>
+            <code>.pnbackup</code>
+          </div>
+          <div class="format">
+            <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-archive"></use></svg>
+            <div><h3>Full backup</h3><p>Read the same records and open included pictures, audio and attachments. You can save the full contents as a ZIP.</p></div>
+            <code>.pnbackupz</code>
+          </div>
+        </div>
+      </section>
+
+      <section class="section wrap" id="verify" aria-labelledby="verify-title">
+        <div class="intro">
+          <p class="eyebrow">Verify download</p>
+          <h2 id="verify-title">Check your copy</h2>
+          <p>Calculate the SHA-256 of your ZIP. Check all 64 characters against this value. If they differ, leave the file closed and <a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.1.0">check the release</a>.</p>
+        </div>
+        <div class="checksum">
+          <div class="hash-top"><h3 id="hash-title">ZIP <span>· SHA-256</span></h3>
+            <button id="copy" class="rfs-btn rfs-btn-outline" hidden><svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-copy"></use></svg> Copy hash</button>
+          </div>
+          <code id="digest" tabindex="0">6e1585f049e773ee<wbr>8fcf403eede16ba6<wbr>6d2506b33dc35b1a<wbr>171e85754624f6a2</code>
+          <p class="file-info"><span>privacynotes-backup-opener-2.1.0.zip</span><span>502,583 bytes</span></p>
+          <p id="copy-state" role="status"></p>
+          <details>
+            <summary>How to calculate the hash <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-chevron-down"></use></svg></summary>
+            <div class="instructions">
+              <p>Open a terminal in the folder containing the ZIP. Run the command for your system and compare the output. Letter case does not matter.</p>
+              <div class="rfs-code-card">
+                <div class="language">Windows · PowerShell</div>
+                <pre><code><span class="rfs-tok-fn">Get-FileHash</span> <span class="rfs-tok-kw">-Algorithm SHA256 </span><span class="rfs-tok-str">privacynotes-backup-opener-2.1.0.zip</span></code></pre>
+              </div>
+              <div class="rfs-code-card">
+                <div class="language">macOS · Terminal</div>
+                <pre><code><span class="rfs-tok-fn">shasum</span> <span class="rfs-tok-kw">-a 256 </span><span class="rfs-tok-str">privacynotes-backup-opener-2.1.0.zip</span></code></pre>
+              </div>
+              <div class="rfs-code-card">
+                <div class="language">Linux · Terminal</div>
+                <pre><code><span class="rfs-tok-fn">sha256sum</span> <span class="rfs-tok-str">privacynotes-backup-opener-2.1.0.zip</span></code></pre>
+              </div>
+              <a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/download/v2.1.0/SHA256SUMS.txt">Download checksums for both the ZIP and HTML file <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-download"></use></svg></a>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="section wrap" id="help" aria-labelledby="help-title">
+        <div class="intro">
+          <p class="eyebrow">Using the reader</p>
+          <h2 id="help-title">Before you open a backup</h2>
+        </div>
+        <div class="questions">
+          <details>
+            <summary>Which recovery phrase do I need? <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-chevron-down"></use></svg></summary>
+            <p>Use the English words you had on the date of the backup. If you changed your phrase later, use the earlier one. Most phrases contain 12 or 24 words. The reader also accepts 15, 18 or 21 words and numbered lists.</p>
+            <p>An app password or PIN cannot replace the recovery phrase. The opener cannot recover missing words.</p>
+          </details>
+          <details>
+            <summary>What stays on my device? <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-chevron-down"></use></svg></summary>
+            <p>The reader works from your local file. It uses no account or analytics. Choosing a web link inside a note may open another site.</p>
+            <p><strong>Close</strong> clears the reader’s view. Saved files and anything you copied to your clipboard remain outside the reader.</p>
+          </details>
+          <details>
+            <summary>What does an export contain? <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-chevron-down"></use></svg></summary>
+            <p><strong>Exports are unencrypted.</strong> They can include hidden passwords and fields. Filters do not limit an export. Save copies in a private location.</p>
+            <ul>
+              <li><strong>Plain ZIP</strong> preserves the full backup, including attachments.</li>
+              <li><strong>JSON</strong> includes trash. It preserves the notes backup data or reconstructs records from a full backup without attached files.</li>
+              <li><strong>Markdown</strong> saves readable text without trash or attached files. It may leave out unfamiliar fields.</li>
+            </ul>
+          </details>
+          <details>
+            <summary>What if a file won’t open? <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-chevron-down"></use></svg></summary>
+            <p>Check the extension and the date you last changed your recovery phrase. Try a fresh copy on a trusted desktop computer. The opener was tested with PrivacyNotes v0.992.0 backups and earlier examples. A later format may require a newer reader.</p>
+            <p>For help, <a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/issues">open an issue</a> with the reader version and browser name. Leave out personal details, recovery words, screenshots of notes and backup files.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <div>
+          <a class="byline" href="https://github.com/Real-Fruit-Snacks">Real-Fruit-Snacks <svg class="rfs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/rfs-icons.svg#rfs-i-arrow-up-right"></use></svg></a>
+          <p>Unofficial reader. PrivacyNotes does not make or endorse this tool.</p>
+        </div>
+        <div class="links">
+          <a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener">Source</a>
+          <a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases">Releases</a>
+          <a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/blob/main/LICENSE">AGPL-3.0</a>
+          <a href="#download">Back to top</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
