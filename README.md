@@ -4,12 +4,14 @@ Open PrivacyNotes backups offline with your recovery phrase
 
 <a href="https://real-fruit-snacks.github.io/privacynotes-backup-opener/">
   <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/cover-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.svg">
     <img src="docs/assets/cover-light.svg" width="100%" alt="A steel-bound journal with an orange bookmark and a keyhole above the Afterglow lake. Open a PrivacyNotes backup offline.">
   </picture>
 </a>
 
-[Download v2.1.0 · ZIP](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/download/v2.1.0/privacynotes-backup-opener-2.1.0.zip) · [Verify the download](https://real-fruit-snacks.github.io/privacynotes-backup-opener/#verify)
+[Download v2.1.1 · ZIP](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/download/v2.1.1/privacynotes-backup-opener-2.1.1.zip) · [Verify the download](https://real-fruit-snacks.github.io/privacynotes-backup-opener/#verify)
 
 An unofficial, read-only backup viewer. PrivacyNotes does not make or endorse this tool.
 

@@ -501,7 +501,7 @@ await check('Close clears the page and lets the pictures go', async () => {
 await check('a notes backup says what it does not hold, and shows placeholders for pictures and files', async () => {
   const r = await attempt(page, fx('w24.pnbackup'), w24);
   assert.ok(r.opened, r.status);
-  assert.match(await page.textContent('#notice'), /notes backup contains text only/);
+  assert.match(await page.textContent('#notice'), /Text only\. Open a full backup \(\.pnbackupz\) to view attachments\./);
   assert.equal(await page.locator('#save-zip').evaluate((element) => element.hidden), true);
   await pick(page, 'Trip plan');
   const body = await page.textContent('#note .body');

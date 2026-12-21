@@ -55,7 +55,7 @@
               <span id="unmask">%%I_EYE%% Show</span><span id="mask" hidden>%%I_EYE_OFF%% Hide</span>
             </button>
           </div>
-          <textarea id="phrase" required rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="phrase-help phrase-hint" placeholder="Type or paste your words in order"></textarea>
+          <textarea id="phrase" required rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="phrase-help phrase-hint" placeholder="Words in order"></textarea>
           <span id="phrase-help" class="muted">Usually 12 or 24 words, separated by spaces</span>
           <span id="phrase-hint" class="muted" aria-live="polite"></span>
         </div>
@@ -63,8 +63,8 @@
           <button type="button" class="rfs-btn rfs-btn-beacon" id="go" aria-keyshortcuts="Control+Enter Meta+Enter">%%I_UNLOCK%% Open backup</button>
           <span class="shortcut" aria-hidden="true"><kbd id="modifier">Ctrl</kbd> + <kbd>Enter</kbd></span>
         </div>
-        <progress class="rfs-progress" id="busy" aria-label="Opening backup" hidden></progress>
         <div id="response">
+          <progress class="rfs-progress" id="busy" aria-label="Opening backup" hidden></progress>
           <p id="status" tabindex="-1" role="status"></p>
           <button type="button" id="retry" class="mini" hidden></button>
         </div>
@@ -87,7 +87,7 @@
     <aside aria-label="Items">
       <h2 id="unlisted" hidden tabindex="-1" aria-describedby="notice">Backup opened, but items can’t be listed</h2>
       <div class="tools">
-        <div class="search-box">%%I_SEARCH%%<input type="search" id="q" autocomplete="off" spellcheck="false" placeholder="Search titles, text and tags" aria-label="Search titles, text and tags"></div>
+        <div class="search-box">%%I_SEARCH%%<input type="search" id="q" autocomplete="off" spellcheck="false" placeholder="Search" aria-label="Search titles, text and tags"></div>
         <div class="filters">
           <select id="kind" class="rfs-select" aria-label="Kind of item"></select>
           <label class="trash"><input type="checkbox" id="trash"> Trash only</label>

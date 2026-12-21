@@ -908,9 +908,12 @@
     const counts = new Map();
     for (const n of notes) if (inScope(n)) for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
     const list = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const empty = notes.some(n => n.tags.length)
+      ? '<span class="muted">' + (showTrash ? 'No tags in Trash.' : 'No tags in these items.') + '</span>'
+      : '';
     $('tags').innerHTML = list.length ? [['', 0], ...list].map(([t, count]) =>
       '<button type="button" class="chip" aria-pressed="' + (tag === t) + '" data-tag="' + esc(t) + '">' +
-      (t ? '#' + esc(t) + ' <small>' + count + '</small>' : 'All tags') + '</button>').join('') : '';
+      (t ? '#' + esc(t) + ' <small>' + count + '</small>' : 'All tags') + '</button>').join('') : empty;
   }
 
   function renderKinds() {
@@ -926,7 +929,7 @@
     const newer = ' It may come from a newer version of PrivacyNotes. See Help for the tested version.';
     if (backup.kind === 'unknown') lines.push('Your phrase opened the file. This opener cannot read the format inside.' + newer + ' Choose Export, then Save the decrypted file to keep a copy of the original contents.');
     else if (backup.noNotes) lines.push('Your phrase opened the file. The opener found no items in the expected folders.' + newer + ' Choose Export, then ' + (backup.kind === 'full' ? 'Save the plain ZIP' : 'Save decrypted JSON') + ' to keep the contents.');
-    else if (backup.kind === 'text') lines.push('This notes backup contains text only. Pictures and files appear as placeholders. Open a full backup (.pnbackupz) to view attachments.');
+    else if (backup.kind === 'text') lines.push('Text only. Open a full backup (.pnbackupz) to view attachments.');
     const known = backup.kind === 'text' ? 3 : 2;
     if (backup.version !== undefined && backup.version !== known) lines.push('This backup uses format version ' + valueText(backup.version) + '. The opener was tested with version ' + known + '. Keep the original backup. Exported text may omit unfamiliar data.');
     if (backup.missing) lines.push('PrivacyNotes could not include ' + backup.missing + (backup.missing === 1 ? ' picture or file' : ' pictures or files') + ' when it made this backup.');
@@ -999,7 +1002,7 @@
     $('note').removeAttribute('aria-labelledby');
     $('unlisted').hidden = true;
     $('vault').classList.remove('unlisted');
-    $('choose-label').textContent = 'Choose a file';
+    chooserLabel.textContent = 'Choose a file';
     maskPhrase(true);
     feedback('');
     $('open').scrollTop = 0;
@@ -1067,7 +1070,7 @@
     status.textContent = message;
     status.className = bad ? 'bad' : '';
     $('retry').hidden = !input;
-    $('retry').textContent = input ? (input === 'file' ? 'Go to file picker' : 'Check phrase') : '';
+    $('retry').textContent = input ? (input === 'file' ? 'Go to file' : 'Check phrase') : '';
     $('retry').dataset.target = input || '';
     if (bad && !$('guide').open) {
       status.focus({ preventScroll: true });
@@ -1097,11 +1100,12 @@
     maskPhrase(!$('phrase').classList.contains('masked'));
   });
 
+  const chooserLabel = RFS.reserveLabel($('choose-label'), 'Change file');
   $('file').addEventListener('change', (e) => {
     picked = e.target.files[0] || null;
     fileBytes = null;
     $('file-name').textContent = picked ? picked.name + ' (' + sizeText(picked.size) + ')' : '';
-    $('choose-label').textContent = picked ? 'Change file' : 'Choose a file';
+    chooserLabel.textContent = picked ? 'Change file' : 'Choose a file';
     setStatus('');
   });
 
@@ -1201,6 +1205,8 @@
       b.setAttribute('aria-pressed', String(hidden));
       b.setAttribute('aria-label', (hidden ? 'Hide ' : 'Show ') + b.closest('tr').querySelector('th').textContent);
       span.textContent = hidden ? value : '••••••••';
+      if (hidden) span.tabIndex = 0;
+      else span.removeAttribute('tabindex');
       b.textContent = hidden ? 'Hide' : 'Show';
     }
   });
@@ -1232,6 +1238,7 @@
     const apply = () => {
       document.documentElement.dataset.theme = light ? 'light' : 'dark';
       document.querySelector('meta[name="theme-color"]').content = light ? '#F5F7F9' : '#050507';
+      document.querySelector('meta[name="color-scheme"]').content = light ? 'light' : 'dark';
       const name = light ? 'Switch to dark mode' : 'Switch to light mode';
       $('theme').setAttribute('aria-label', name);
       $('theme').title = name;

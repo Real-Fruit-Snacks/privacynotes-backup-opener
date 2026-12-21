@@ -2,6 +2,7 @@
 * { box-sizing: border-box; }
 html { overflow: clip; }
 body {
+  container: site / inline-size;
   --gutter: clamp(1.2rem, 5vw, 5rem);
   color: var(--rfs-text);
   background: var(--rfs-bg);
@@ -30,7 +31,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, #digest:focus-visi
 }
 #primary:is(:link,:visited,:hover,:focus,:active) { color: var(--rfs-on-primary); }
 #primary .rfs-icon { color: currentColor; }
-::selection { color: var(--rfs-on-steel); background: var(--rfs-steel-fill); }
 .wrap { width: min(74rem, 100% - 2 * var(--gutter)); margin-inline: auto; }
 .skip { position: fixed; z-index: calc(var(--rfs-z-nav, 40) + 1); top: .75rem; left: .75rem; padding: .7rem 1rem; background: var(--rfs-raised); transform: translateY(-160%); }
 .skip:focus { transform: none; }
@@ -153,6 +153,7 @@ h1 span { display: block; }
 #digest { display: block; margin: 1.15rem 0 .85rem; font-size: .945rem; color: var(--rfs-text); background: var(--rfs-code-bg); border: 1px solid var(--rfs-line); border-radius: var(--rfs-radius-sm); padding: .9rem; line-height: 1.6; user-select: all; text-wrap: balance; font-weight: 490; }
 .file-info { font-size: .76rem; margin-bottom: 1.35rem; gap: .2rem 1rem; flex-wrap: wrap; }
 #copy-state:not(:empty) { padding-bottom: 1rem; color: var(--rfs-signal); font-size: .94rem; }
+#copy-state .rfs-label-slot { display: grid; text-align: start; }
 #copy-state[data-failed]:not(:empty) { color: var(--rfs-accent); }
 .checksum details { border-top: 1px solid var(--rfs-line); }
 summary { min-height: 4rem; padding-block: 1.2rem; list-style: none; font-size: 1.04rem; line-height: 1.38; cursor: pointer; font-weight: 640; }
@@ -183,7 +184,7 @@ footer p { font-size: .9rem; color: var(--rfs-mute); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-@media (max-width: 69rem) {
+@container site (max-width: 69rem) {
   .hero-copy { padding-block: 3.7rem; }
   .actions { gap: .65rem; }
   .actions .rfs-btn { font-size: .92rem; padding-inline: .95rem; gap: .53rem; }
@@ -194,7 +195,7 @@ footer p { font-size: .9rem; color: var(--rfs-mute); }
   .format .rfs-icon { grid-row: 1 / 3; }
   .format code { grid-column: 2; justify-self: start; margin-top: .35rem; }
 }
-@media (max-width: 57rem) {
+@container site (max-width: 57rem) {
   nav { display: none; }
   .section:not(#start) { grid-template-columns: 1fr; gap: 1.85rem; }
   .intro h2 { max-width: none; }
@@ -209,7 +210,7 @@ footer p { font-size: .9rem; color: var(--rfs-mute); }
   .steps h3 { font-size: 1.125rem; }
   .step { margin-bottom: 1rem; }
 }
-@media (max-width: 48rem) {
+@container site (max-width: 48rem) {
   .mast { min-height: 4.1rem; gap: 1rem; }
   .hero .wrap { display: flex; flex-direction: column; max-width: 34rem; }
   .hero-copy { order: -1; padding: 2.9rem 0 0; }
@@ -226,7 +227,7 @@ footer p { font-size: .9rem; color: var(--rfs-mute); }
   .steps h3 { font-size: 1.25rem; }
   .section, .trust .wrap, footer .wrap { max-width: 34rem; }
 }
-@media (max-width: 34rem) {
+@container site (max-width: 34rem) {
   .mast { gap: .7rem; }
   .brand { gap: .62rem; line-height: 1.1; font-size: 1rem; }
   .brand img { width: 2.125rem; height: 2.125rem; }
@@ -244,15 +245,17 @@ footer p { font-size: .9rem; color: var(--rfs-mute); }
   .links { column-gap: 1rem; }
   #copy { font-size: .82rem; padding-inline: .65rem; }
 }
-@media (max-width: 22.5rem) {
+@container site (max-width: 22.5rem) {
   .mast { gap: .5rem; }
   .source .rfs-icon, #copy .rfs-icon { display: none; }
   .release { font-size: .78rem; }
   .actions .rfs-btn { flex: 1 1 100%; }
 }
-@media (max-width: 19em) {
-  body { --gutter: 14px; }
-  .mast { gap: .3rem; }
+@container site (max-width: 20rem) {
+  .wrap { --gutter: 14px; }
+  .mast { min-height: 64px; padding-block: .3rem; gap: .3rem; }
+  .hero-copy { padding-block-start: 1.5rem; }
+  .hero-copy .eyebrow { font-size: min(.71rem, 5.1vw); }
   .mast .brand > span { position: absolute; height: 1px; width: 1px; clip-path: inset(50%); overflow: hidden; }
   .mast .brand img { width: 42px; height: 42px; }
   .eyebrow { gap: .5rem; font-size: .71rem; }

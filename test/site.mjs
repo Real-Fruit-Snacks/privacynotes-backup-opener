@@ -97,6 +97,7 @@ try {
     await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations === 1)
       .map(a => a.finished.catch(() => null))).then(() => true));
     assert.equal(await page.getAttribute('html', 'data-theme'), target);
+    assert.equal(await page.getAttribute('meta[name="color-scheme"]', 'content'), target);
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
 
@@ -142,12 +143,18 @@ try {
       window.copied = text;
     },
   } }));
+  const checksumLayout = () => page.evaluate(() =>
+    [...document.querySelectorAll('#copy, #digest, .file-info, #help')].map(el =>
+      [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight]));
+  const beforeCopy = await checksumLayout();
   await page.click('#copy');
   await page.waitForFunction(() => !!window.copied);
+  assert.deepEqual(await checksumLayout(), beforeCopy, 'Copy feedback should keep the checksum in place');
   assert.equal(await page.evaluate(() => window.copied), digest);
   await page.evaluate(() => { window.denied = true; });
   await page.click('#copy');
   await page.locator('#copy-state[data-failed]').waitFor();
+  assert.deepEqual(await checksumLayout(), beforeCopy, 'Manual copy should keep the checksum in place');
   assert.equal(await page.evaluate(() => getSelection().toString().replace(/\s/g, '')), digest);
   await page.setViewportSize({ width: 320, height: 640 });
   for (const summary of await page.locator('#help summary').all()) await summary.click();
