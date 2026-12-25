@@ -1,0 +1,98 @@
+name: Release
+
+# Pushing a tag builds the reader from it, checks it in all three browsers and against the checksum in docs/, and
+# drafts a release for a maintainer to publish. If the release already exists, its files must be the ones the tag builds.
+# To check that a download was built here from this source:
+#   gh attestation verify privacynotes-backup-opener-<version>.zip --repo Real-Fruit-Snacks/privacynotes-backup-opener
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check that the tag names this version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME, but package.json says $version"; exit 1; }
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the test browser
+        run: node node_modules/playwright-core/cli.js install --with-deps chromium
+      - name: Build with the date of the tagged commit
+        run: |
+          node build.mjs --date "$(git log -1 --format=%cs)"
+          node test/package.mjs
+      - name: Compare the ZIP to the version, size and checksum on the download site
+        run: node test/site.mjs --release
+      - name: Collect the release files
+        run: |
+          mkdir release
+          cp dist/privacynotes-backup-opener.zip "release/privacynotes-backup-opener-${GITHUB_REF_NAME#v}.zip"
+          cp dist/SHA256SUMS.txt dist/privacynotes-backup-opener.html release/
+          cd release && sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  attest:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+
+  draft:
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Draft the release, or check the one that exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          zip=privacynotes-backup-opener-${GITHUB_REF_NAME#v}.zip
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$tags"; then
+            gh release download "$GITHUB_REF_NAME" --dir published
+            for name in "$zip" SHA256SUMS.txt; do
+              cmp "published/$name" "release/$name" || { echo "::error::The release's $name is not the one this tag builds"; exit 1; }
+            done
+            echo "[ok] The release already has the files this tag builds."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "PrivacyNotes Backup Opener $GITHUB_REF_NAME" \
+            --notes "Write what changed here before publishing." "release/$zip" release/SHA256SUMS.txt
