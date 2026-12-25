@@ -93,7 +93,7 @@ Review changes to the fictional data and expected outputs before committing.
 
 ## Earlier releases
 
-In Firefox, v2.0.0 and v2.1.0 look up the hosts of a note’s links as soon as the note is opened. Use a later version to read a backup.
+In Firefox, v2.0.0, v2.1.0 and v2.1.1 look up the hosts of a note’s links as soon as the note is opened. Use v2.1.2 or later to read a backup.
 
 - [v2.1.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.1.0) introduced the journal and the download guide. Rebuild from its own tag with `node build.mjs --date 2026-12-18`.
 - [v2.0.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.0.0) added numbered pastes, word checks and a hash-based content security policy. Rebuild from its own tag with `node build.mjs --date 2026-12-13`.
