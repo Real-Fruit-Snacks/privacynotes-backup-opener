@@ -4,7 +4,9 @@
 //
 // The page is one file with no outside parts. Its two scripts and its style
 // sheet are named in the page's own Content-Security-Policy by their SHA-256,
-// so nothing else can run in it, and the policy allows no network request.
+// so nothing else can run in it, and the policy allows no network request. It
+// does not cover a browser looking up the hosts of links ahead of a click, so
+// the page turns that off as well (test/dns.mjs).
 import { build } from 'esbuild';
 import { zipSync } from 'fflate';
 import { createHash } from 'node:crypto';

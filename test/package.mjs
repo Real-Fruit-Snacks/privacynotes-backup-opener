@@ -31,6 +31,7 @@ for (const credit of ['GNU AFFERO GENERAL PUBLIC LICENSE', 'SIL OPEN FONT LICENS
   assert.ok(html.includes(credit), 'Missing notice: ' + credit);
 }
 
+assert.ok(html.includes('<meta http-equiv="x-dns-prefetch-control" content="off">'), 'Link hosts could be looked up before a click');
 const policy = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
 const approved = (tag, total) => {
   const blocks = Array.from(html.matchAll(new RegExp('<' + tag + '>([\\s\\S]*?)</' + tag + '>', 'g')), m => m[1]);

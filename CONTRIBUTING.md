@@ -29,12 +29,14 @@ node test/run.mjs --browser chromium --page dist/unpacked/privacynotes-backup-op
 node test/run.mjs --browser firefox --page dist/unpacked/privacynotes-backup-opener.html
 node test/run.mjs --browser webkit --page dist/unpacked/privacynotes-backup-opener.html
 node test/layout.mjs --browser chromium
+node test/dns.mjs
 node test/site.mjs --browser chromium --release
 ```
 
 On Linux, add `--with-deps` after `install` if the browser needs system packages.
 For a quick development check, `npm test` rebuilds the reader and tests it with Chromium.
 `node test/time-lines.mjs --browser webkit` measures individual rendering cases.
+`node test/dns.mjs` reads Firefox’s resolver log to check that opening a note does not look up the hosts of its links.
 Run the layout and site checks with `--browser firefox` and `--browser webkit` to cover all three engines.
 
 ## Artwork
