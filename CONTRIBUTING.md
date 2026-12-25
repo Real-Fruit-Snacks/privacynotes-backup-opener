@@ -28,7 +28,7 @@ Running `npm run build` without a date uses the current local date.
 3. In this file, put the new version and build date under “Reproduce”, and add the previous version to “Earlier releases”.
 4. Run `node test/site.mjs --release`. It fails while the README, the site, the “Reproduce” section and the built ZIP disagree. Commit on the same day, because CI builds with the commit’s date.
 5. Push a `v` tag on that commit. [release.yml](.github/workflows/release.yml) builds the ZIP again, runs the browser tests, compares it to the download site and records where it was built. It then drafts a release.
-6. Write the notes and publish the draft.
+6. Write the notes and publish the draft. Then push `main`, so that the site and the README never link to a ZIP that is not there yet.
 
 Anyone can check the origin of a ZIP from such a release with the GitHub CLI.
 
@@ -92,6 +92,8 @@ The generator creates a temporary Vitest configuration and test in that checkout
 Review changes to the fictional data and expected outputs before committing.
 
 ## Earlier releases
+
+In Firefox, v2.0.0 and v2.1.0 look up the hosts of a note’s links as soon as the note is opened. Use a later version to read a backup.
 
 - [v2.1.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.1.0) introduced the journal and the download guide. Rebuild from its own tag with `node build.mjs --date 2026-12-18`.
 - [v2.0.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.0.0) added numbered pastes, word checks and a hash-based content security policy. Rebuild from its own tag with `node build.mjs --date 2026-12-13`.
