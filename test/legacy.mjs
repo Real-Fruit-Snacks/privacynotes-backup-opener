@@ -29,7 +29,7 @@ async function open(file, backup) {
   await page.waitForFunction(() => document.getElementById('file-name').textContent !== '');
   await page.fill('#phrase', phrase);
   await page.click('#go');
-  await page.locator('#vault').waitFor();
+  await page.locator('#list button.row').first().waitFor();
   return page;
 }
 async function hover(file) {
@@ -53,7 +53,6 @@ try {
 
   // Its own scripts and styles still work, and the page says what to use instead.
   const page = await open(old, path.join(root, 'test', 'fixtures', 'w12.pnbackup'));
-  assert.ok(await page.locator('#list button.row').count() > 0);
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#vault')).display), 'grid');
   await page.reload();
   assert.match(await page.innerText('#open'), /Old version[\s\S]+current reader/);
