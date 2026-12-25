@@ -41,6 +41,27 @@ async function fresh() {
     URL.createObjectURL = (blob) => { const u = make(blob); live.add(u); return u; };
     URL.revokeObjectURL = (u) => { live.delete(u); drop(u); };
     window.__liveUrls = live;
+    // Keep every decrypted byte array the libraries hand the page, to check that Close overwrites them.
+    const decrypted = window.__decrypted = [];
+    const keep = (bytes) => { decrypted.push(bytes); return bytes; };
+    let lib;
+    Object.defineProperty(window, '__pnLib', {
+      get: () => lib,
+      set(real) {
+        lib = {
+          ...real,
+          xchacha20poly1305: (...args) => {
+            const cipher = real.xchacha20poly1305(...args);
+            return { ...cipher, decrypt: (...sealed) => keep(cipher.decrypt(...sealed)) };
+          },
+          unzipSync: (...args) => {
+            const entries = real.unzipSync(...args);
+            Object.values(entries).forEach(keep);
+            return entries;
+          },
+        };
+      },
+    });
   });
   page.on('request', (r) => requests.push(r.url()));
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
@@ -485,6 +506,9 @@ await check('Close clears the page and lets the pictures go', async () => {
   await page.click('#close');
   const got = await page.evaluate(() => ({ open: !document.getElementById('open').hidden, vault: document.getElementById('vault').hidden, phrase: document.getElementById('phrase').value, note: document.getElementById('note').innerHTML, list: document.getElementById('list').innerHTML, file: document.getElementById('file').files.length, tags: document.getElementById('tags').innerHTML, kinds: document.getElementById('kind').options.length, count: document.getElementById('count').textContent, q: document.getElementById('q').value }));
   assert.deepEqual(got, { open: true, vault: true, phrase: '', note: '', list: '', file: 0, tags: '', kinds: 0, count: '', q: '' });
+  const left = await page.evaluate(() => window.__decrypted.map((bytes) => ({ size: bytes.length, wiped: bytes.every((b) => b === 0) })));
+  assert.ok(left.filter((bytes) => bytes.size).length > 10, 'the decrypted backup and the files in it are being watched');
+  assert.equal(left.filter((bytes) => !bytes.wiped).length, 0, 'decrypted bytes are still in memory after Close');
   // The saves let their own address go a few seconds after the click.
   await page.waitForFunction(() => window.__liveUrls.size === 0, null, { timeout: 8000 }).catch(() => {});
   assert.deepEqual(await page.evaluate(() => [...window.__liveUrls]), [], 'addresses the page made are still live after Close');

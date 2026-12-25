@@ -283,7 +283,7 @@
       }
     }
     const folderCount = Array.isArray(manifest.folders) ? manifest.folders.length : new Set(notes.map((n) => n.folderPath.join('/')).filter(Boolean)).size;
-    return { kind: 'full', version: manifest.version, exportedAt: String(manifest.exportedAt ?? ''), notes, folderCount, manifest, zipBytes, media, byFileId, byImageId, extras, missing: Array.isArray(manifest.missing) ? manifest.missing.length : 0, noNotes: !notes.length };
+    return { kind: 'full', version: manifest.version, exportedAt: String(manifest.exportedAt ?? ''), notes, folderCount, manifest, zipBytes, files: Object.values(entries), media, byFileId, byImageId, extras, missing: Array.isArray(manifest.missing) ? manifest.missing.length : 0, noNotes: !notes.length };
   }
 
   function openBackup(bytes, key) {
@@ -990,6 +990,8 @@
   function closeBackup() {
     tables.disconnect();
     for (const u of urls.splice(0)) URL.revokeObjectURL(u);
+    // The text made from these bytes, and the copy in a file being saved, are the browser's to let go.
+    for (const bytes of [backup.plain, backup.zipBytes, ...(backup.files || [])]) bytes?.fill(0);
     backup = null; notes = []; cellValues = []; current = -1; picked = null; fileBytes = null; fileName = '';
     query = ''; tag = ''; kindFilter = ''; showTrash = false;
     $('phrase').value = ''; $('file').value = ''; $('file-name').textContent = ''; $('phrase-hint').textContent = ''; setStatus('');
