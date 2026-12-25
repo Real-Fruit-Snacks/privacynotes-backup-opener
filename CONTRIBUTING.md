@@ -52,6 +52,7 @@ For a quick development check, `npm test` rebuilds the reader and tests it with 
 `node test/time-lines.mjs --browser webkit` measures individual rendering cases.
 `node test/dns.mjs` reads Firefox’s resolver log to check that opening a note does not look up the hosts of its links.
 Run the layout and site checks with `--browser firefox` and `--browser webkit` to cover all three engines.
+`npm run lint` looks for mistakes such as unused or undeclared names. [biome.json](biome.json) lists its rules.
 
 ## Artwork
 

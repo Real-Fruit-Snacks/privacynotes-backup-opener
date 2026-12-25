@@ -1,6 +1,7 @@
 // PrivacyNotes backup opener. Read-only. Nothing leaves this page: the
 // Content-Security-Policy in the head forbids every network request and lets
-// only this script and the library script before it run.
+// only this script and the library script before it run. The page also tells the
+// browser not to look up the hosts of links ahead of a click.
 //
 // Key steps, the app's own for a phrase of any length (12 or 24 words):
 //   phrase -> BIP-39 seed (PBKDF2-SHA512, 2048 rounds, salt "mnemonic")
