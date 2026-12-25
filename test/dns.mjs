@@ -31,44 +31,53 @@ const notes = [
 ];
 const work = mkdtempSync(path.join(os.tmpdir(), 'pn-opener-dns-'));
 
-async function lookedUp(name, html) {
+const backup = path.join(work, 'links.pnbackup');
+const browsers = [];
+
+async function open(name, html) {
   const page = path.join(work, name + '.html');
-  const backup = path.join(work, 'links.pnbackup');
-  const log = path.join(work, name + '-log');
   writeFileSync(page, html);
-  writeFileSync(backup, seal(Buffer.from(JSON.stringify({ version: 3, exportedAt: T, notes })), phrase));
-  const browser = await firefox.launch({ env: { ...process.env, MOZ_LOG: 'nsHostResolver:5', MOZ_LOG_FILE: log } });
-  try {
-    const tab = await browser.newPage();
-    await tab.goto(pathToFileURL(page).href);
-    await tab.setInputFiles('#file', backup);
-    await tab.fill('#phrase', phrase);
-    await tab.click('#go');
-    await tab.locator('#vault').waitFor();
-    const links = new Set();
-    for (let i = 0; i < notes.length; i++) {
-      await tab.locator('#list button.row').nth(i).click();
-      for (const link of await tab.locator('#note a[href^="https:"]').all()) {
-        links.add(new URL(await link.getAttribute('href')).hostname);
-      }
-      await tab.waitForTimeout(3000);   // Firefox holds the lookups back for a moment
-    }
-    assert.deepEqual([...links].sort(), [...hosts].sort(), 'Every address must be drawn as a link');
-  } finally {
-    await browser.close();
-  }
+  // "sync" has Firefox write each line out at once.
+  const browser = await firefox.launch({ env: { ...process.env, MOZ_LOG: 'sync,nsHostResolver:5', MOZ_LOG_FILE: path.join(work, name + '-log') } });
+  browsers.push(browser);
+  const tab = await browser.newPage();
+  await tab.goto(pathToFileURL(page).href);
+  await tab.setInputFiles('#file', backup);
+  await tab.fill('#phrase', phrase);
+  await tab.click('#go');
+  await tab.locator('#list button.row').first().waitFor();
+  return tab;
+}
+/** The hosts drawn as links once note `i` is open. */
+async function show(tab, i) {
+  await tab.locator('#list button.row').nth(i).click();
+  const links = await tab.locator('#note a[href^="https:"]').all();
+  return Promise.all(links.map(async (link) => new URL(await link.getAttribute('href')).hostname));
+}
+function lookedUp(name) {
   const text = readdirSync(work).filter((f) => f.startsWith(name + '-log')).map((f) => readFileSync(path.join(work, f), 'latin1')).join('\n');
-  assert.ok(text.length, 'Firefox wrote no resolver log');
   return hosts.filter((host) => text.includes(host));
 }
 
 try {
+  writeFileSync(backup, seal(Buffer.from(JSON.stringify({ version: 3, exportedAt: T, notes })), phrase));
   const html = readFileSync(reader, 'utf8');
-  const [seen, control] = await Promise.all([lookedUp('page', html), lookedUp('control', html.replace(LINE, ''))]);
-  assert.deepEqual(seen, [], 'Firefox looked up link hosts when their notes were opened');
+  const [page, control] = await Promise.all([open('page', html), open('control', html.replace(LINE, ''))]);
+  const drawn = [];
+  for (let i = 0; i < notes.length; i++) {
+    const [links] = await Promise.all([show(page, i), show(control, i)]);
+    drawn.push(...links);
+    // Firefox holds lookups back for a moment, longer on a busy machine. Once the control page has made its own,
+    // the page under test has had the same time, and gets a little more.
+    for (let tries = 0; tries < 150 && !links.every((host) => lookedUp('control').includes(host)); tries++) await control.waitForTimeout(200);
+    await page.waitForTimeout(1500);
+  }
+  assert.deepEqual(drawn.sort(), [...hosts].sort(), 'Every address must be drawn as a link');
+  assert.deepEqual(lookedUp('control'), hosts, 'The control page did not leak every host, so this check could miss one');
+  assert.deepEqual(lookedUp('page'), [], 'Firefox looked up link hosts when their notes were opened');
   assert.ok(html.includes(LINE), 'The page must turn DNS prefetching off');
-  assert.deepEqual(control, hosts, 'The control page did not leak every host, so this check could miss one');
-  console.log(`[ok] firefox looked up none of ${hosts.length} link hosts; without the prefetch line it looked up ${control.length}`);
+  console.log(`[ok] firefox looked up none of ${hosts.length} link hosts; without the prefetch line it looked up all of them`);
 } finally {
+  await Promise.all(browsers.map((browser) => browser.close()));
   rmSync(work, { recursive: true, force: true });
 }
