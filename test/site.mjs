@@ -75,6 +75,14 @@ try {
   const archive = pkg.name + '-' + version + '.zip';
   assert.equal(info.downloadUrl, repo + '/releases/download/v' + version + '/' + archive);
   assert.equal(await page.getAttribute('#primary', 'href'), info.downloadUrl);
+  // The README and the site have to send people to the same version.
+  const text = file => readFileSync(path.join(root, file), 'utf8');
+  assert.ok(text('README.md').includes('[Download v' + version + ' · ZIP](' + info.downloadUrl + ')'), 'README.md does not link to the ZIP of v' + version);
+  const named = /(?:releases\/(?:download|tag)\/v|privacynotes-backup-opener-|(?:site\.\w+|afterglow-\w+\.svg)\?v=)(\d+\.\d+\.\d+)/g;
+  for (const file of ['README.md', 'docs/index.html', 'docs/404.html']) {
+    const others = Array.from(text(file).matchAll(named), m => m[1]).filter(v => v !== version);
+    assert.deepEqual(others, [], file + ' names another version than v' + version);
+  }
   assert.equal(await page.getAttribute('meta[property="og:image"]', 'content'), site + 'assets/social-dark.png');
   assert.deepEqual(await page.evaluate(() => [...document.links].map(a => a.hash)
     .filter(h => h && !document.getElementById(h.slice(1)))), []);
@@ -83,11 +91,16 @@ try {
   const digest = await page.locator('#digest').textContent();
   assert.match(digest, /^[0-9a-f]{64}$/);
   if (process.argv.includes('--release')) {
-    assert.equal(version, pkg.version);
+    assert.equal(version, pkg.version, 'docs/index.html and package.json name different versions');
     const sums = readFileSync(path.join(root, 'dist', 'SHA256SUMS.txt'), 'utf8');
-    assert.equal(sums.split('\n')[0], digest + '  ' + archive);
+    assert.equal(sums.split('\n')[0], digest + '  ' + archive, 'docs/index.html shows another checksum than the ZIP in dist');
     const bytes = readFileSync(path.join(root, 'dist', pkg.name + '.zip')).length;
-    assert.ok((await page.innerText('.file-info')).includes(bytes.toLocaleString('en-US') + ' bytes'));
+    assert.ok((await page.innerText('.file-info')).includes(bytes.toLocaleString('en-US') + ' bytes'), 'docs/index.html shows another size in bytes than the ZIP in dist');
+    assert.ok((await page.innerText('.release')).includes(Math.round(bytes / 1024) + ' KiB'), 'docs/index.html shows another size in KiB than the ZIP in dist');
+    const built = readFileSync(path.join(root, 'dist', pkg.name + '.html'), 'utf8').match(/built (\d{4}-\d\d-\d\d)\./)[1];
+    const [, reproduce] = text('CONTRIBUTING.md').match(/## Reproduce (v[\s\S]+?)\n## /);
+    assert.ok(reproduce.startsWith('v' + version + '\n') && reproduce.includes('node build.mjs --date ' + built + '\n') &&
+      reproduce.includes('/releases/download/v' + version + '/SHA256SUMS.txt'), 'CONTRIBUTING.md does not say how to reproduce v' + version);
   }
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });

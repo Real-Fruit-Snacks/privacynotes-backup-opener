@@ -23,10 +23,12 @@ Running `npm run build` without a date uses the current local date.
 
 ## Release a version
 
-1. Set the version in `package.json` and `package-lock.json`, then build with today’s date and run `node test/package.mjs`.
-2. Put the version, ZIP checksum and file size it prints in `docs/index.html`. `node test/site.mjs --release` checks them. Commit on the same day, because CI builds with the commit’s date.
-3. Push a `v` tag on that commit. [release.yml](.github/workflows/release.yml) builds the ZIP again, runs the browser tests, compares it to the download site and records where it was built. It then drafts a release.
-4. Write the notes and publish the draft.
+1. Set the version with `npm version <version> --no-git-tag-version`. Build with today’s date and run `node test/package.mjs`. It prints the ZIP’s checksum and its size in KiB and bytes.
+2. Replace the old version wherever `README.md`, `docs/index.html` and `docs/404.html` name it. In `docs/index.html`, also replace the ZIP checksum and both sizes.
+3. In this file, put the new version and build date under “Reproduce”, and add the previous version to “Earlier releases”.
+4. Run `node test/site.mjs --release`. It fails while the README, the site, the “Reproduce” section and the built ZIP disagree. Commit on the same day, because CI builds with the commit’s date.
+5. Push a `v` tag on that commit. [release.yml](.github/workflows/release.yml) builds the ZIP again, runs the browser tests, compares it to the download site and records where it was built. It then drafts a release.
+6. Write the notes and publish the draft.
 
 Anyone can check the origin of a ZIP from such a release with the GitHub CLI.
 

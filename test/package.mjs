@@ -53,3 +53,4 @@ const digests = `${hash(zip)}  ${name}-${version}.zip\n${sha}  ${reader}\n`;
 writeFileSync(path.join(dist, 'SHA256SUMS.txt'), digests);
 console.log('[ok] ZIP, file contents, embedded licenses and content security policy');
 process.stdout.write(digests);
+console.log('ZIP size for docs/index.html: ' + Math.round(zip.length / 1024) + ' KiB and ' + zip.length.toLocaleString('en-US') + ' bytes');
