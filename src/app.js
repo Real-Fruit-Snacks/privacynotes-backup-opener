@@ -38,6 +38,14 @@
   // its password. An empty match takes its place.
   const forgetMatch = () => { /^/.test(''); };
 
+  // Emptying a field leaves its undo history: in WebKit, undo and redo brought the whole phrase back, even after Close.
+  // A new field has no history. Their listeners are on the elements around them, because the fields get replaced.
+  function renewField(id) {
+    const field = $(id).cloneNode();
+    field.value = '';
+    $(id).replaceWith(field);
+  }
+
   // ---- the recovery phrase ------------------------------------------------
 
   const WORDS = new Set(lib ? lib.wordlist : []);
@@ -976,7 +984,7 @@
     $('vault').classList.toggle('unlisted', unlisted);
     $('unlisted').hidden = !unlisted;
     // The phrase has done its work: it does not stay in the page while the backup is open.
-    $('phrase').value = ''; $('phrase-hint').textContent = '';
+    renewField('phrase'); $('phrase-hint').textContent = '';
     $('open').hidden = true; $('tagline').hidden = true;
     $('vault').hidden = false; $('close').hidden = false; $('summary').hidden = false;
     $('save-zip').hidden = opened.kind !== 'full';
@@ -999,10 +1007,10 @@
     for (const bytes of [backup.plain, backup.zipBytes, ...(backup.files || [])]) bytes?.fill(0);
     backup = null; notes = []; cellValues = []; current = -1; picked = null; fileBytes = null; fileName = '';
     query = ''; tag = ''; kindFilter = ''; showTrash = false;
-    $('phrase').value = ''; $('file').value = ''; $('file-name').textContent = ''; $('phrase-hint').textContent = ''; setStatus('');
+    renewField('phrase'); renewField('q'); $('file').value = ''; $('file-name').textContent = ''; $('phrase-hint').textContent = ''; setStatus('');
     $('note').innerHTML = ''; $('list').innerHTML = ''; $('notice').innerHTML = ''; $('summary').textContent = '';
     $('short-name').textContent = ''; $('facts').replaceChildren();
-    $('tags').innerHTML = ''; $('kind').innerHTML = ''; $('count').textContent = ''; $('q').value = ''; $('trash').checked = false;
+    $('tags').innerHTML = ''; $('kind').innerHTML = ''; $('count').textContent = ''; $('trash').checked = false;
     $('vault').hidden = true; $('close').hidden = true; $('summary').hidden = true;
     $('open').hidden = false; $('tagline').hidden = false;
     $('vault').classList.remove('reading');
@@ -1158,13 +1166,18 @@
   }
 
   $('go').addEventListener('click', go);
-  $('phrase').addEventListener('input', () => { if (!$('go').disabled) setStatus(''); phraseHint(); forgetMatch(); });
-  $('phrase').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
+  $('open').addEventListener('input', (e) => {
+    if (e.target !== $('phrase')) return;
+    if (!$('go').disabled) setStatus('');
+    phraseHint();
+    forgetMatch();
+  });
+  $('open').addEventListener('keydown', (e) => { if (e.target === $('phrase') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
   function refreshResults() {
     renderList();
     $('list').scrollTop = 0;
   }
-  $('q').addEventListener('input', (e) => { query = e.target.value; refreshResults(); });
+  $('vault').addEventListener('input', (e) => { if (e.target === $('q')) { query = e.target.value; refreshResults(); } });
   $('kind').addEventListener('change', (e) => { kindFilter = e.target.value; refreshResults(); });
   $('trash').addEventListener('change', (e) => { resetFilters(e.target.checked); refreshResults(); });
   $('tags').addEventListener('click', (e) => {

@@ -676,15 +676,17 @@ await check('the browser is left holding no text that a pattern matched', async 
     await p.click('#phrase');
     await p.keyboard.type(phrase);
   };
-  await type(fx('w24.pnbackup'), w12);
-  assert.equal(await p.evaluate(() => window.__open()), '', 'after a phrase that does not open the file');
-  assert.match(await p.textContent('#status'), /does not open this file/);
+  await type(fx('w24.pnbackup'), w24);
   assert.equal(await p.evaluate(() => {
     const phrase = document.getElementById('phrase');
     phrase.value = '';
     phrase.dispatchEvent(new InputEvent('input', { bubbles: true }));
     return window.__held();
-  }), '', 'after the phrase is deleted');
+  }), '', 'after a phrase is typed and deleted');
+  await type(fx('w24.pnbackup'), w12);
+  assert.equal(await p.evaluate(() => window.__open()), '', 'after a phrase that does not open the file');
+  assert.match(await p.textContent('#status'), /does not open this file/);
+  await p.fill('#phrase', '');
   await type(fx('w24.pnbackup'), 'one two');
   assert.equal(await p.evaluate(() => window.__open()), '', 'after a phrase that cannot be right');
   await p.fill('#phrase', '');
@@ -699,9 +701,33 @@ await check('the browser is left holding no text that a pattern matched', async 
   });
   assert.ok(login.length > 0, 'opening a login matches some of its text, or the next check proves nothing');
   assert.equal(await p.evaluate(() => window.__close()), '', 'after Close on a login');
-  await p.focus('#phrase');
-  for (let i = 0; i < 3; i++) await p.keyboard.press('ControlOrMeta+z');
-  assert.equal(await p.inputValue('#phrase'), '', 'undo brings the phrase back');
+  await p.close();
+});
+
+await check('undo and redo after Close bring back neither a phrase nor a search', async () => {
+  const p = await fresh();
+  const typeOver = async (field, text) => {
+    await p.focus(field);
+    await p.keyboard.press('ControlOrMeta+a');
+    await p.keyboard.type(text);
+  };
+  await p.setInputFiles('#file', fx('w24.pnbackup'));
+  await typeOver('#phrase', w12);
+  await typeOver('#phrase', w24);
+  await p.click('#go');
+  await p.locator('#list button.row').first().waitFor();
+  await typeOver('#q', 'secret');
+  await typeOver('#q', 'Mail');
+  await p.click('#close');
+  for (const field of ['#phrase', '#q']) {
+    await p.evaluate((id) => document.querySelector(id).focus(), field);
+    for (const key of ['ControlOrMeta+z', 'ControlOrMeta+Shift+z']) {
+      for (let i = 0; i < 12; i++) {
+        await p.keyboard.press(key);
+        assert.deepEqual([await p.inputValue('#phrase'), await p.inputValue('#q')], ['', ''], `${key} in ${field}`);
+      }
+    }
+  }
   await p.close();
 });
 
