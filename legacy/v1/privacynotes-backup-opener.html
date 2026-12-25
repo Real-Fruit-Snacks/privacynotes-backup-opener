@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- No network, ever: this policy blocks every request (fetch, images, fonts, scripts) except what is inline in this file. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bGGINqiBzLJ946Yi/uWU+5e5tWhAVo65JmrVA9CLrKw=' 'sha256-w7NPLp9edNTX1k4BysegwBlUxsQGQU1CGFx7U9aHXd8=' 'sha256-K/eu9Se+S4LtoBAkTKf8XdAWe1sclO+9y8uOxvkpnpg='; style-src 'sha256-J0rGfrgFK8txVb9dWVP8zjEsR3v6zqf4k86NPHh4YUg='; img-src data: blob:; media-src blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
 <title>PrivacyNotes backup opener</title>
 <style>
 :root{--bg:#f6f5f1;--card:#fff;--ink:#1e221f;--muted:#636a63;--line:#dcdcd3;--accent:#1f5fa8;--well:#eeeee7;--mark:#fff3b0}
@@ -70,6 +71,7 @@ footer{padding:10px 20px;border-top:1px solid var(--line);font-size:12px;color:v
 </header>
 
 <section id="open">
+  <p><strong>Old version, kept for reference.</strong> Use the <a href="https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/latest" rel="noopener noreferrer">current reader</a> for your backups. The page released as v1.0.0 can run script hidden in a note. This copy blocks that.</p>
   <p>Save this file somewhere you will still have it when the internet is not there, then open it in a browser. It works from disk. It never sends anything anywhere: the page's own security policy forbids every network request, and you can confirm that in the browser's network panel.</p>
   <label class="block">1. Your backup file
     <span class="file"><input type="file" id="file" accept=".pnbackup,.pnbackupz,application/octet-stream"> <span id="file-name" class="muted"></span></span>

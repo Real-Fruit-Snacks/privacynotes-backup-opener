@@ -29,6 +29,7 @@ node test/run.mjs --browser chromium --page dist/unpacked/privacynotes-backup-op
 node test/run.mjs --browser firefox --page dist/unpacked/privacynotes-backup-opener.html
 node test/run.mjs --browser webkit --page dist/unpacked/privacynotes-backup-opener.html
 node test/layout.mjs --browser chromium
+node test/legacy.mjs --browser chromium
 node test/dns.mjs
 node test/site.mjs --browser chromium --release
 ```
@@ -78,7 +79,7 @@ Review changes to the fictional data and expected outputs before committing.
 
 - [v2.1.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.1.0) introduced the journal and the download guide. Rebuild from its own tag with `node build.mjs --date 2026-12-18`.
 - [v2.0.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.0.0) added numbered pastes, word checks and a hash-based content security policy. Rebuild from its own tag with `node build.mjs --date 2026-12-13`.
-- [v1.0.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v1.0.0) was assembled by hand. Its HTML and instructions in [legacy/v1](legacy/v1/) preserve the original distribution. Use the current reader for numbered phrases.
+- [v1.0.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v1.0.0) was assembled by hand. Do not use that download: a note can make its page run script. The copy in [legacy/v1](legacy/v1/) has the original scripts, a stricter content security policy that blocks this and a notice. The tag keeps the original files.
 
 ## Credits
 

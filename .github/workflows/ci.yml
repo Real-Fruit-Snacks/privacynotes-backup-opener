@@ -46,5 +46,7 @@ jobs:
         run: node test/dns.mjs
       - name: Check the reader at phone, landscape and desktop widths with enlarged text
         run: node test/layout.mjs --browser ${{ matrix.browser }}
+      - name: Check that a note cannot run script in the old page
+        run: node test/legacy.mjs --browser ${{ matrix.browser }}
       - name: Check the download-only site
         run: node test/site.mjs --browser ${{ matrix.browser }}
