@@ -655,6 +655,56 @@ await check('Close empties the search, the kinds and the tags too', async () => 
   assert.equal(await odd.evaluate(() => document.querySelectorAll('#list button.row').length), 15);
 });
 
+await check('the browser is left holding no text that a pattern matched', async () => {
+  // RegExp.input and its relatives keep the whole text of the last match. They are read in the same task as each step,
+  // because the test driver uses patterns of its own.
+  const p = await fresh();
+  await p.evaluate(() => {
+    window.__held = () => ['input', 'lastMatch', 'lastParen', 'leftContext', 'rightContext', '$1', '$2', '$3', '$4', '$5', '$6', '$7', '$8', '$9'].map((k) => RegExp[k]).join('');
+    window.__open = () => new Promise((done) => {
+      document.getElementById('go').click();
+      const timer = setInterval(() => {
+        if (document.getElementById('go').disabled) return;
+        clearInterval(timer);
+        done(window.__held());
+      }, 5);
+    });
+    window.__close = () => { document.getElementById('close').click(); return window.__held(); };
+  });
+  const type = async (file, phrase) => {
+    await p.setInputFiles('#file', file);
+    await p.click('#phrase');
+    await p.keyboard.type(phrase);
+  };
+  await type(fx('w24.pnbackup'), w12);
+  assert.equal(await p.evaluate(() => window.__open()), '', 'after a phrase that does not open the file');
+  assert.match(await p.textContent('#status'), /does not open this file/);
+  assert.equal(await p.evaluate(() => {
+    const phrase = document.getElementById('phrase');
+    phrase.value = '';
+    phrase.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    return window.__held();
+  }), '', 'after the phrase is deleted');
+  await type(fx('w24.pnbackup'), 'one two');
+  assert.equal(await p.evaluate(() => window.__open()), '', 'after a phrase that cannot be right');
+  await p.fill('#phrase', '');
+  await type(crafted.unknown, w24);
+  assert.equal(await p.evaluate(() => window.__open()), '', 'after a file the page cannot read opens');
+  assert.equal(await p.evaluate(() => window.__close()), '', 'after Close on a file the page cannot read');
+  await type(fx('w24.pnbackup'), w24);
+  assert.equal(await p.evaluate(() => window.__open()), '', 'after a backup opens');
+  const login = await p.evaluate(() => {
+    [...document.querySelectorAll('#list button.row')].find((b) => b.querySelector('.t').textContent === 'Mail').click();
+    return window.__held();
+  });
+  assert.ok(login.length > 0, 'opening a login matches some of its text, or the next check proves nothing');
+  assert.equal(await p.evaluate(() => window.__close()), '', 'after Close on a login');
+  await p.focus('#phrase');
+  for (let i = 0; i < 3; i++) await p.keyboard.press('ControlOrMeta+z');
+  assert.equal(await p.inputValue('#phrase'), '', 'undo brings the phrase back');
+  await p.close();
+});
+
 await check('a file name that carries the page\'s own marks cannot break out of its place', async () => {
   await odd.click('#close');
   const r = await attempt(odd, crafted.marked, w24);

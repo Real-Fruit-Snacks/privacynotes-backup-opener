@@ -34,6 +34,10 @@
   const unmark = (s) => String(s ?? '').replace(MARKS, '');
   const hasMark = (s) => s.includes(M0) || s.includes(M1);
 
+  // RegExp.input and its relatives keep the whole text the last pattern matched, which can be the phrase or a login with
+  // its password. An empty match takes its place.
+  const forgetMatch = () => { /^/.test(''); };
+
   // ---- the recovery phrase ------------------------------------------------
 
   const WORDS = new Set(lib ? lib.wordlist : []);
@@ -1010,6 +1014,7 @@
     feedback('');
     $('open').scrollTop = 0;
     $('file').focus();
+    forgetMatch();
   }
 
   // ---- saving what was opened ---------------------------------------------
@@ -1123,6 +1128,7 @@
     if (!picked) { setStatus('Choose your backup file first.', true, 'file'); return; }
     const words = readWords($('phrase').value);
     const problem = phraseProblem(words);
+    forgetMatch();
     if (problem) { setStatus(problem, true, 'phrase'); return; }
     setBusy(true);
     const pickedName = picked.name;
@@ -1146,12 +1152,13 @@
       setStatus(message + hint, true, !hint && message === WRONG_PHRASE ? 'phrase' : 'file');
     } finally {
       if (key) key.fill(0);
+      forgetMatch();
       setBusy(false);
     }
   }
 
   $('go').addEventListener('click', go);
-  $('phrase').addEventListener('input', () => { if (!$('go').disabled) setStatus(''); phraseHint(); });
+  $('phrase').addEventListener('input', () => { if (!$('go').disabled) setStatus(''); phraseHint(); forgetMatch(); });
   $('phrase').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
   function refreshResults() {
     renderList();
