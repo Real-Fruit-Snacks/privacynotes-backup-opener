@@ -52,7 +52,8 @@ const lib = `${banner}\n${bundled.outputFiles[0].text.trim()}\n`;
 const asset = (...parts) => read('docs', 'assets', ...parts);
 const dataUrl = (type, ...parts) =>
   `data:${type};base64,${readFileSync(path.join(here, 'docs', ...parts)).toString('base64')}`;
-const vector = (name) => `data:image/svg+xml;base64,${Buffer.from(read('docs', name)).toString('base64')}`;
+// As text, not base64: a third smaller, and the ZIP can compress it.
+const vector = (name) => 'data:image/svg+xml,' + read('docs', name).trim().replace(/[%#"<>&\n]/g, encodeURIComponent);
 const fonts = asset('rfs-fonts.css').replace(/url\("fonts\/([a-z-]+\.woff2)"\)/g,
   (_, name) => `url("${dataUrl('font/woff2', 'assets', 'fonts', name)}")`);
 const licenses = [
