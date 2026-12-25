@@ -41,8 +41,16 @@ try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port + prefix;
   const context = await browser.newContext({ colorScheme: 'light', reducedMotion: 'reduce' });
-  await context.route('**/*', route => {
+  // The light landscape waits here until it is let through, so that the page can be measured without it.
+  let askedForLight = false;
+  let letLightThrough;
+  const lightMayLoad = new Promise(resolve => { letLightThrough = resolve; });
+  await context.route('**/*', async route => {
     const target = route.request().url();
+    if (target.includes('/afterglow-light.svg')) {
+      askedForLight = true;
+      await lightMayLoad;
+    }
     if (target.startsWith(url)) return route.continue();
     problems.push('Unexpected request ' + target.slice(0, 130));
     return route.abort();
@@ -50,7 +58,15 @@ try {
   const page = await context.newPage();
   page.on('pageerror', error => problems.push(error.message));
   page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
-  await page.goto(url);
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const drawn = img => page.waitForFunction(name => {
+    const picture = document.querySelector(name);
+    return picture.complete && picture.naturalWidth > 0 && picture.getBoundingClientRect().width > 0;
+  }, img);
+  await drawn('.horizon.night');
+  const notFetched = () => assert.equal(askedForLight, false, 'The light landscape must not be fetched while the dark one shows');
+  notFetched();
+  await page.waitForLoadState('load');
   await page.evaluate(() => document.fonts.ready.then(() => true));
   // WebKit may reserve Tab for form controls unless full keyboard access is enabled.
   if (engine === 'webkit') await page.locator('.skip').focus();
@@ -103,6 +119,21 @@ try {
       reproduce.includes('/releases/download/v' + version + '/SHA256SUMS.txt'), 'CONTRIBUTING.md does not say how to reproduce v' + version);
   }
 
+  // The light landscape is fetched when it is first shown. Its place is kept until it arrives.
+  const heroLayout = () => page.evaluate(() => [...document.querySelectorAll('.hero, .hero *, .trust')].map(el => {
+    const b = el.getBoundingClientRect();
+    return [el.id || el.getAttribute('class') || el.localName, b.x, b.y, b.width, b.height].join(' ');
+  }));
+  notFetched();
+  await page.click('#theme');
+  for (let i = 0; i < 100 && !askedForLight; i++) await page.waitForTimeout(50);
+  assert.ok(askedForLight, 'Switching to light must fetch its landscape');
+  const beforePicture = await heroLayout();
+  letLightThrough();
+  await drawn('.horizon.day');
+  assert.deepEqual(await heroLayout(), beforePicture, 'The light landscape must not move anything when it arrives');
+  await page.click('#theme');
+
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   for (const target of ['light', 'dark']) {
     await page.locator('#theme').evaluate(b => { b.click(); b.click(); b.click(); });
@@ -119,6 +150,7 @@ try {
       await page.click('#theme');
       await page.reload();
       assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+      await drawn('.horizon.day');
     }
     for (const width of [320, 390, 768, 769, 1024, 1218, 1798]) {
       await page.setViewportSize({ width, height: 820 });
