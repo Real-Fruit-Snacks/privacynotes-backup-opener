@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { SLOW_LINES, futureJson, futureZip, noNotesJson, noNotesZip, unknownBytes, writeCrafted } from './crafted.mjs';
+import { SLOW_LINES, futureJson, futureZip, noNotesJson, noNotesZip, sparseJson, sparseZip, unknownBytes, writeCrafted } from './crafted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -38,7 +38,8 @@ async function fresh() {
     const live = new Set();
     const make = URL.createObjectURL.bind(URL);
     const drop = URL.revokeObjectURL.bind(URL);
-    URL.createObjectURL = (blob) => { const u = make(blob); live.add(u); return u; };
+    const types = window.__urlTypes = {};
+    URL.createObjectURL = (blob) => { const u = make(blob); live.add(u); types[u] = blob.type; return u; };
     URL.revokeObjectURL = (u) => { live.delete(u); drop(u); };
     window.__liveUrls = live;
     // Keep every decrypted byte array the libraries hand the page, to check that Close overwrites them.
@@ -745,6 +746,103 @@ await check('a file name that carries the page\'s own marks cannot break out of 
   assert.equal((await download(odd, '#note .body a.filelink')).bytes.toString('utf8'), 'plain');
 });
 await odd.close();
+
+// ---- backups with parts missing or broken ----
+
+const sparse = await fresh();
+const typeOfFile = (p, name) => p.evaluate((n) => window.__urlTypes[[...document.querySelectorAll('#note .body a.filelink')].find((a) => a.textContent === n).href], name);
+await check('items with almost nothing filled in are listed and drawn, and folders in a loop do not hang the page', async () => {
+  const r = await attempt(sparse, crafted.sparseJson, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(r.summary, /5 items/);
+  const titles = await sparse.locator('#list .t').allTextContents();
+  assert.deepEqual(titles.sort(), ['(untitled)', 'Broken login', 'Forms', 'In a loop', 'Sketch']);
+  await pick(sparse, '(untitled)');
+  assert.match(await sparse.textContent('#note .nh p'), /^Note · /);
+  await pick(sparse, 'In a loop');
+  assert.match(await sparse.textContent('#note .nh p'), /^Note · in .*Two \/ One · /);
+  assert.equal(await sparse.textContent('#note .body'), 'Found.');
+  await pick(sparse, 'Sketch');
+  assert.match(await sparse.textContent('#note .body'), /This is a drawing\. .*this page cannot draw it, and keeps it whole/);
+  await pick(sparse, 'Broken login');
+  assert.ok(!(await sparse.innerHTML('#note')).includes('cut-off-77'), 'text that may be a password is shown before it is asked for');
+  assert.match(await sparse.textContent('#note .body'), /not in the form this page knows/);
+  const saved = await download(sparse, '#save-json');
+  assert.deepEqual(JSON.parse(saved.bytes.toString('utf8')), sparseJson);
+  const md = (await download(sparse, '#save-md')).bytes.toString('utf8');
+  for (const text of ['Found.', '"strokes":[1,2]', 'cut-off-77', '4. four']) assert.ok(md.replace(/\s/g, '').includes(text.replace(/\s/g, '')), `${text} is not in the Markdown save`);
+});
+
+await check('lists, tables, addresses and pictures in less common forms', async () => {
+  await pick(sparse, 'Forms');
+  const got = await sparse.evaluate(() => {
+    const body = document.querySelector('#note .body');
+    return {
+      start: body.querySelector('ol').getAttribute('start'),
+      items: [...body.querySelectorAll('ol > li')].map((li) => li.firstChild.textContent),
+      inner: body.querySelector('ol li ul li').textContent,
+      cells: [...body.querySelectorAll('table.md th, table.md td')].map((c) => c.textContent),
+      links: [...body.querySelectorAll('a')].map((a) => a.getAttribute('href')),
+      images: [...body.querySelectorAll('img')].map((i) => i.alt),
+      text: body.textContent,
+    };
+  });
+  assert.deepEqual([got.start, got.items, got.inner], ['3', ['three', 'four', 'five'], 'inner']);
+  assert.deepEqual(got.cells, ['a | b', 'c', '1', '2']);
+  assert.deepEqual(got.links, ['https://auto.example/x', 'https://pics.example/q.png']);
+  assert.deepEqual(got.images, ['dot'], 'only plain picture types are drawn from an address in the text');
+  assert.match(got.text, /and closed, gone, /);
+  assert.match(got.text, /\[picture: draw\]/);
+  assert.match(got.text, /bad \(%E0%A4%A\) \[file: lost, not in a notes backup\]/);
+  await sparse.click('#close');
+});
+
+await check('a full backup with an unreadable manifest and bare note files still shows every note', async () => {
+  const r = await attempt(sparse, crafted.sparseZip, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(r.summary, /4 items/);
+  await pick(sparse, 'bare');
+  assert.equal(await sparse.textContent('#note .body'), 'Only text, no front matter.');
+  await pick(sparse, 'open-end');
+  assert.match(await sparse.textContent('#note .body'), /Never closed[\s\S]*Still all here\./);
+  await pick(sparse, 'Plain title: with a colon');
+  assert.match(await sparse.textContent('#note .nh p'), /in Work\/home \/ Back\\slash · .*read-only/);
+  assert.equal(await sparse.innerHTML('#note .body p'), 'Line one<br>Line two');
+  assert.equal(valueOf(await rowsOf(sparse), 'Place').value, '(-47.5, 8)');
+  assert.ok((await download(sparse, '#save-zip')).bytes.equals(Buffer.from(sparseZip)));
+});
+
+await check('a saved web page or drawing is handed over as plain bytes, so a browser does not open it as a page', async () => {
+  await pick(sparse, 'links');
+  assert.equal(await sparse.locator('#note .body img').getAttribute('alt'), 'draw');
+  assert.ok(await sparse.locator('#note .body video').count() === 1);
+  assert.match(await sparse.textContent('#note .body'), /\[file: none, not in this backup\]/);
+  assert.equal(await typeOfFile(sparse, 'page.html'), 'application/octet-stream');
+  await sparse.click('#close');
+
+  // The type and the file name come from the manifest here. The type is only nearly a picture's.
+  const r = await attempt(sparse, crafted.oddFilesZip, w24);
+  assert.ok(r.opened, r.status);
+  await pick(sparse, 'files');
+  assert.deepEqual(await sparse.locator('#note .body p').allTextContents(), ['f1 (35 B)', '[file: f2, not in this backup]', '[file: f3, not in this backup]', '[file: f4, not in this backup]']);
+  assert.equal(await typeOfFile(sparse, 'f1'), 'application/octet-stream');
+  assert.equal(await sparse.evaluate(() => window.__pwned), undefined);
+  await sparse.click('#close');
+});
+
+await check('a list in place of a backup, and half a zip, open with nothing listed and can be saved as they are', async () => {
+  let r = await attempt(sparse, crafted.list, w24);
+  assert.ok(r.opened, r.status);
+  assert.match(await sparse.textContent('#notice'), /cannot read the format inside/);
+  let raw = await download(sparse, '#save-raw');
+  assert.deepEqual([raw.name, raw.bytes.toString('utf8')], ['list-decrypted.json', '[1,2]']);
+  await sparse.click('#close');
+  r = await attempt(sparse, crafted.halfZip, w24);
+  assert.ok(r.opened, r.status);
+  raw = await download(sparse, '#save-raw');
+  assert.deepEqual([raw.name, raw.bytes.length], ['half-decrypted.zip', 400]);
+});
+await sparse.close();
 
 // ---- backups from a later version of the app, as far as that can be guessed ----
 

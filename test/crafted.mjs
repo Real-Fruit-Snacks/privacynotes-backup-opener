@@ -107,6 +107,51 @@ export const noNotesZip = zipSync({ 'manifest.json': strToU8(JSON.stringify({ ve
 export const noNotesJson = Buffer.from(`{"schema":9,"exportedAt":"${T}","items":[{"id":9007199254740993,"text":"kept"}]}\n`);
 export const unknownBytes = Buffer.concat([Buffer.from('PNB9\u0000\u0001'), Buffer.from(Array.from({ length: 300 }, (_, i) => (i * 7) % 256))]);
 
+// Items with next to nothing filled in, folders that contain each other, and every kind of drawing.
+export const sparseJson = {
+  version: 3,
+  folders: [{ id: 'a', name: 'One', parentId: 'b' }, { id: 'b', name: 'Two', parentId: 'a' }, { id: 7 }, null],
+  notes: [
+    { id: 'n1' },
+    null,
+    'text',
+    { title: 'In a loop', body: 'Found.', folderId: 'a', tags: 'none', type: 5, updatedAt: T },
+    { title: 'Sketch', body: '{"strokes":[1,2]}', type: 'drawing', updatedAt: T },
+    { title: 'Broken login', body: '{"password":"cut-off-77', type: 'login', updatedAt: T },
+    { title: 'Forms', updatedAt: T, body: [
+      '3. three', '4. four', '   - inner', '5. five', '',
+      '| a \\| b | c', '| --- | --- |', '| 1 | 2', '',
+      '<https://auto.example/x> and </b>closed, [[Nowhere|gone]], ![](https://pics.example/q.png)', '',
+      '![dot](data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=) ![draw](data:image/svg+xml;base64,PHN2Zy8+)', '',
+      '[bad](%E0%A4%A) [lost](files/%E0%A4%A)',
+    ].join('\n') },
+  ],
+};
+// A full backup in which nothing but the files themselves can be relied on.
+const page = '<script>window.__pwned = 4</script>';
+const HTML_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
+export const sparseZip = zipSync({
+  'manifest.json': strToU8('{"version": 2, "notes'),
+  'bare.md': strToU8('Only text, no front matter.\n'),
+  'windows.md': strToU8(['\uFEFF---', 'title: Plain title: with a colon', 'folder: Work\\/home/Back\\\\slash', 'location: -47.5,8', 'trackers: {broken', 'locked: true', 'no colon here', '---', '', 'Line one', 'Line two', '', ''].join('\r\n')),
+  'open-end.md': strToU8('---\ntitle: "Never closed"\n\nStill all here.\n'),
+  'files/page.html': strToU8(page),
+  'images/draw.svg': strToU8('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'),
+  'video/clip.mp4': strToU8('no real video'),
+  'links.md': strToU8('[page.html](files/page.html) ![draw](images/draw.svg) [clip](video/clip.mp4) [none](files/none.txt)'),
+});
+// The manifest is readable here, but what it says about the files is only partly of use.
+const oddFilesZip = zipSync({
+  'manifest.json': strToU8(JSON.stringify({ version: 2, exportedAt: T, missing: ['x', 'y'], attachments: {
+    [HTML_ID.toUpperCase()]: { name: 'page.html', mime: 'image/png+html', folder: 'files' },
+    'aaaaaaaa-0000-4000-8000-000000000002': { name: 'gone.txt', folder: 'files' },
+    'aaaaaaaa-0000-4000-8000-000000000003': { name: 'no-folder.txt' },
+    'aaaaaaaa-0000-4000-8000-000000000004': 'text',
+  } })),
+  'files/page.html': strToU8(page),
+  'files.md': strToU8([1, 2, 3, 4].map((i) => `[f${i}|1 KB|text/plain](pn:file/aaaaaaaa-0000-4000-8000-00000000000${i})`).join('\n\n')),
+});
+
 /** Writes the hand-made backups into `dir` and returns their paths. */
 export function writeCrafted(dir, phrase) {
   mkdirSync(dir, { recursive: true });
@@ -117,6 +162,11 @@ export function writeCrafted(dir, phrase) {
     noNotesZip: put('no-notes.pnbackupz', seal(noNotesZip, phrase)),
     noNotesJson: put('no-notes.pnbackup', seal(noNotesJson, phrase)),
     unknown: put('unknown.pnbackup', seal(unknownBytes, phrase)),
+    sparseJson: put('sparse.pnbackup', seal(strToU8(JSON.stringify(sparseJson)), phrase)),
+    sparseZip: put('sparse.pnbackupz', seal(sparseZip, phrase)),
+    oddFilesZip: put('odd-files.pnbackupz', seal(oddFilesZip, phrase)),
+    list: put('list.pnbackup', seal(strToU8('[1,2]'), phrase)),
+    halfZip: put('half.pnbackupz', seal(sparseZip.slice(0, 400), phrase)),
     odd: put('odd.pnbackup', seal(strToU8(JSON.stringify({ version: 3, exportedAt: T, notes: oddNotes })), phrase)),
     // A file whose name, as the manifest gives it, carries the page's own marks.
     marked: put('marked.pnbackupz', seal(zipSync({
