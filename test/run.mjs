@@ -840,7 +840,8 @@ await check('a list in place of a backup, and half a zip, open with nothing list
   r = await attempt(sparse, crafted.halfZip, w24);
   assert.ok(r.opened, r.status);
   raw = await download(sparse, '#save-raw');
-  assert.deepEqual([raw.name, raw.bytes.length], ['half-decrypted.zip', 400]);
+  assert.equal(raw.name, 'half-decrypted.zip');
+  assert.ok(raw.bytes.equals(Buffer.from(sparseZip.slice(0, 400))));
 });
 await sparse.close();
 
