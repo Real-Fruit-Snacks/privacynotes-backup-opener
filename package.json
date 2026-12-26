@@ -1,7 +1,7 @@
 {
   "name": "privacynotes-backup-opener",
   "private": true,
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Open PrivacyNotes backups offline with your recovery phrase",
   "license": "AGPL-3.0-only",
   "repository": {

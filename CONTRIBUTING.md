@@ -4,20 +4,20 @@ Use a separate checkout and the fictional backups under `test/fixtures/`.
 Do not submit personal backups, exported records, recovery phrases or screenshots of real data.
 Follow the [private reporting guidance](https://github.com/Real-Fruit-Snacks/.github/blob/main/SECURITY.md) for security concerns.
 
-## Reproduce v2.1.1
+## Reproduce v2.1.2
 
-Start from the `v2.1.1` tag with Node.js 24 and npm. Run these commands from the repository root.
+Start from the `v2.1.2` tag with Node.js 24 and npm. Run these commands from the repository root.
 Installing build dependencies and browser binaries requires a connection. The reader works offline.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
-node build.mjs --date 2026-12-20
+node build.mjs --date 2026-12-25
 node test/package.mjs
 ```
 
 The build writes `privacynotes-backup-opener.html`, `README.txt` and a ZIP containing those two files to `dist/`.
 The package check unpacks the archive into `dist/unpacked/` and verifies its contents.
-Compare the hashes it prints to [the release checksums](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/download/v2.1.1/SHA256SUMS.txt).
+Compare the hashes it prints to [the release checksums](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/download/v2.1.2/SHA256SUMS.txt).
 The release adds the version to the ZIP filename without changing its bytes.
 Running `npm run build` without a date uses the current local date.
 
@@ -95,6 +95,7 @@ Review changes to the fictional data and expected outputs before committing.
 
 In Firefox, v2.0.0, v2.1.0 and v2.1.1 look up the hosts of a note’s links as soon as the note is opened. Use v2.1.2 or later to read a backup.
 
+- [v2.1.1](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.1.1) steadied the layout and refreshed the artwork. Rebuild from its own tag with `node build.mjs --date 2026-12-20`.
 - [v2.1.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.1.0) introduced the journal and the download guide. Rebuild from its own tag with `node build.mjs --date 2026-12-18`.
 - [v2.0.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v2.0.0) added numbered pastes, word checks and a hash-based content security policy. Rebuild from its own tag with `node build.mjs --date 2026-12-13`.
 - [v1.0.0](https://github.com/Real-Fruit-Snacks/privacynotes-backup-opener/releases/tag/v1.0.0) was assembled by hand. Do not use that download: a note can make its page run script. The copy in [legacy/v1](legacy/v1/) has the original scripts, a stricter content security policy that blocks this and a notice. The tag keeps the original files.
