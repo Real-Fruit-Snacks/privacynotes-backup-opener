@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { SLOW_LINES, futureJson, futureZip, noNotesJson, noNotesZip, sparseJson, sparseZip, unknownBytes, writeCrafted } from './crafted.mjs';
+import { SLOW_LINES, drawing, futureJson, futureZip, noNotesJson, noNotesZip, sparseJson, sparseZip, unknownBytes, writeCrafted } from './crafted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -817,15 +817,16 @@ await check('a saved web page or drawing is handed over as plain bytes, so a bro
   assert.equal(await sparse.locator('#note .body img').getAttribute('alt'), 'draw');
   assert.ok(await sparse.locator('#note .body video').count() === 1);
   assert.match(await sparse.textContent('#note .body'), /\[file: none, not in this backup\]/);
-  assert.equal(await typeOfFile(sparse, 'page.html'), 'application/octet-stream');
+  for (const name of ['page.html', 'draw.svg']) assert.equal(await typeOfFile(sparse, name), 'application/octet-stream', name);
   await sparse.click('#close');
 
-  // The type and the file name come from the manifest here. The type is only nearly a picture's.
+  // The type and the file name come from the manifest here. The first type is only nearly a picture's.
   const r = await attempt(sparse, crafted.oddFilesZip, w24);
   assert.ok(r.opened, r.status);
   await pick(sparse, 'files');
-  assert.deepEqual(await sparse.locator('#note .body p').allTextContents(), ['f1 (35 B)', '[file: f2, not in this backup]', '[file: f3, not in this backup]', '[file: f4, not in this backup]']);
-  assert.equal(await typeOfFile(sparse, 'f1'), 'application/octet-stream');
+  assert.deepEqual(await sparse.locator('#note .body p').allTextContents(), ['f1 (35 B)', '[file: f2, not in this backup]', '[file: f3, not in this backup]', '[file: f4, not in this backup]', 'f5 (62 B)', 'f6 (7 B)']);
+  for (const name of ['f1', 'f5', 'f6']) assert.equal(await typeOfFile(sparse, name), 'application/octet-stream', name);
+  assert.equal((await download(sparse, '#note .body a.filelink[download="draw.svg"]')).bytes.toString('utf8'), drawing);
   assert.equal(await sparse.evaluate(() => window.__pwned), undefined);
   await sparse.click('#close');
 });
@@ -834,11 +835,14 @@ await check('a list in place of a backup, and half a zip, open with nothing list
   let r = await attempt(sparse, crafted.list, w24);
   assert.ok(r.opened, r.status);
   assert.match(await sparse.textContent('#notice'), /cannot read the format inside/);
+  assert.equal(await sparse.locator('#list button.row').count(), 0);
   let raw = await download(sparse, '#save-raw');
   assert.deepEqual([raw.name, raw.bytes.toString('utf8')], ['list-decrypted.json', '[1,2]']);
   await sparse.click('#close');
   r = await attempt(sparse, crafted.halfZip, w24);
   assert.ok(r.opened, r.status);
+  assert.match(await sparse.textContent('#notice'), /cannot read the format inside/);
+  assert.equal(await sparse.locator('#list button.row').count(), 0);
   raw = await download(sparse, '#save-raw');
   assert.equal(raw.name, 'half-decrypted.zip');
   assert.ok(raw.bytes.equals(Buffer.from(sparseZip.slice(0, 400))));

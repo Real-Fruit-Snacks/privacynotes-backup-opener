@@ -129,6 +129,7 @@ export const sparseJson = {
 };
 // A full backup in which nothing but the files themselves can be relied on.
 const page = '<script>window.__pwned = 4</script>';
+export const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
 const HTML_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 export const sparseZip = zipSync({
   'manifest.json': strToU8('{"version": 2, "notes'),
@@ -136,9 +137,9 @@ export const sparseZip = zipSync({
   'windows.md': strToU8(['\uFEFF---', 'title: Plain title: with a colon', 'folder: Work\\/home/Back\\\\slash', 'location: -47.5,8', 'trackers: {broken', 'locked: true', 'no colon here', '---', '', 'Line one', 'Line two', '', ''].join('\r\n')),
   'open-end.md': strToU8('---\ntitle: "Never closed"\n\nStill all here.\n'),
   'files/page.html': strToU8(page),
-  'images/draw.svg': strToU8('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'),
+  'images/draw.svg': strToU8(drawing),
   'video/clip.mp4': strToU8('no real video'),
-  'links.md': strToU8('[page.html](files/page.html) ![draw](images/draw.svg) [clip](video/clip.mp4) [none](files/none.txt)'),
+  'links.md': strToU8('[page.html](files/page.html) ![draw](images/draw.svg) [draw.svg](images/draw.svg) [clip](video/clip.mp4) [none](files/none.txt)'),
 });
 // The manifest is readable here, but what it says about the files is only partly of use.
 const oddFilesZip = zipSync({
@@ -147,9 +148,13 @@ const oddFilesZip = zipSync({
     'aaaaaaaa-0000-4000-8000-000000000002': { name: 'gone.txt', folder: 'files' },
     'aaaaaaaa-0000-4000-8000-000000000003': { name: 'no-folder.txt' },
     'aaaaaaaa-0000-4000-8000-000000000004': 'text',
+    'aaaaaaaa-0000-4000-8000-000000000005': { name: 'draw.svg', mime: 'image/svg', folder: 'files' },
+    'aaaaaaaa-0000-4000-8000-000000000006': { name: 'feed.xml', mime: 'text/xml', folder: 'files' },
   } })),
   'files/page.html': strToU8(page),
-  'files.md': strToU8([1, 2, 3, 4].map((i) => `[f${i}|1 KB|text/plain](pn:file/aaaaaaaa-0000-4000-8000-00000000000${i})`).join('\n\n')),
+  'files/draw.svg': strToU8(drawing),
+  'files/feed.xml': strToU8('<feed/>'),
+  'files.md': strToU8([1, 2, 3, 4, 5, 6].map((i) => `[f${i}|1 KB|text/plain](pn:file/aaaaaaaa-0000-4000-8000-00000000000${i})`).join('\n\n')),
 });
 
 /** Writes the hand-made backups into `dir` and returns their paths. */
