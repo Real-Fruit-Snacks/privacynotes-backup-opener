@@ -16,7 +16,7 @@ const site = 'https://real-fruit-snacks.github.io' + prefix;
 const repo = 'https://github.com/Real-Fruit-Snacks/' + pkg.name;
 const type = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.ico': 'image/vnd.microsoft.icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/vnd.microsoft.icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 const option = process.argv.indexOf('--browser');
 const engine = option === -1 ? 'chromium' : process.argv[option + 1];
@@ -47,7 +47,7 @@ try {
   const lightMayLoad = new Promise(resolve => { letLightThrough = resolve; });
   await context.route('**/*', async route => {
     const target = route.request().url();
-    if (target.includes('/afterglow-light.svg')) {
+    if (target.includes('/afterglow-light-static.webp')) {
       askedForLight = true;
       await lightMayLoad;
     }
@@ -94,7 +94,7 @@ try {
   // The README and the site have to send people to the same version.
   const text = file => readFileSync(path.join(root, file), 'utf8');
   assert.ok(text('README.md').includes('[Download v' + version + ' · ZIP](' + info.downloadUrl + ')'), 'README.md does not link to the ZIP of v' + version);
-  const named = /(?:releases\/(?:download|tag)\/v|privacynotes-backup-opener-|(?:site\.\w+|afterglow-\w+\.svg)\?v=)(\d+\.\d+\.\d+)/g;
+  const named = /(?:releases\/(?:download|tag)\/v|privacynotes-backup-opener-|(?:site\.\w+|afterglow-[\w-]+\.webp)\?v=)(\d+\.\d+\.\d+)/g;
   for (const file of ['README.md', 'docs/index.html', 'docs/404.html']) {
     const others = Array.from(text(file).matchAll(named), m => m[1]).filter(v => v !== version);
     assert.deepEqual(others, [], file + ' names another version than v' + version);

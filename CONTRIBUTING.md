@@ -65,7 +65,7 @@ python -m pip install -r tools/requirements.txt
 python tools/artwork.py ../rfs-brand --check
 ```
 
-Omit `--check` to redraw the two landscapes, README covers, reduced-motion stills and social card from the RFS artwork and `docs/assets/journal.svg`.
+Omit `--check` to redraw the two landscapes, README covers, stills and social card from the RFS artwork and `docs/assets/journal.svg`. The reader uses the landscapes as SVG. The download site shows them as still WebP images, because drawing the SVG takes a phone several seconds.
 
 ## Where to make changes
 

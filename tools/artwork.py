@@ -2,11 +2,13 @@
 
 import argparse
 import importlib.util
+import io
 from pathlib import Path
 import re
 import sys
 import xml.etree.ElementTree as ET
 
+from PIL import Image
 import resvg_py
 
 ASSETS = Path(__file__).resolve().parents[1] / "docs" / "assets"
@@ -104,6 +106,11 @@ def artwork(brand):
         scene = landscape(dawn, theme)
         full = dawn.landscape(light).replace(dawn.fragment(theme), scene)
         yield f"afterglow-{theme}.svg", animate(full)
+        # The download site shows a still. Drawing the 2,400 shapes of the SVG takes a phone several seconds.
+        still = io.BytesIO()
+        with Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=full, width=1600)))) as picture:
+            picture.convert("RGB").save(still, "WEBP", quality=90, method=6, use_sharp_yuv=True)
+        yield f"afterglow-{theme}-static.webp", still.getvalue()
         cover = compose(fonts, scene, journal, light)
         yield f"cover-{theme}.svg", animate(cover)
         yield f"cover-{theme}.png", resvg_py.svg_to_bytes(svg_string=cover, width=1200)
