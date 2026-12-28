@@ -58,7 +58,7 @@ Run the layout and site checks with `--browser firefox` and `--browser webkit` t
 
 ## Artwork
 
-The build uses the checked-in artwork. To verify it, place an [RFS v3.3.2 checkout](https://github.com/Real-Fruit-Snacks/rfs-brand/tree/a33b4b7862eb52ff3a6c88f0c0e42a31d8debe6b) at `../rfs-brand` and use a Python virtual environment.
+The build uses the checked-in artwork. To verify it, place an [RFS v3.3.2 checkout](https://github.com/Real-Fruit-Snacks/rfs-brand/tree/1990603c1be293eb74d6d256f26f0b3a9c70eaaa) at `../rfs-brand` and use a Python virtual environment.
 
 ```sh
 python -m pip install -r tools/requirements.txt
